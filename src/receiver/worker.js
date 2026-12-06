@@ -2,10 +2,15 @@ import { analyzeIQ } from './dsp.js';
 import { decodeTransport } from './transport.js';
 self.onmessage = ({ data }) => {
   try {
-    const progress = (stage) => self.postMessage({ stage });
-    const result = analyzeIQ(new Uint8Array(data.buffer), data.options, progress);
-    if (data.options?.decode)
+    const workerStarted = performance.now(),
+      progress = (stage) => self.postMessage({ stage }),
+      result = analyzeIQ(new Uint8Array(data.buffer), data.options, progress);
+    if (data.options?.decode) {
+      const transportStarted = performance.now();
       result.transport = decodeTransport(result.carriers, result.metrics, progress);
+      result.metrics.stageTimingsMs.transportDecodeMs = performance.now() - transportStarted;
+    }
+    result.metrics.stageTimingsMs.workerTotalMs = performance.now() - workerStarted;
     delete result.carriers;
     const transfers = [
       result.spectrum.x.buffer,
