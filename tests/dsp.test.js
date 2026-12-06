@@ -67,7 +67,8 @@ function synthetic(g = 128, driftHzPerSecond = 0, symbolCount = 160) {
   const cfo = (7 * ANALYSIS_RATE) / 1024 + 123;
   for (let i = 0; i < r.length; i++) {
     const elapsed = i / ANALYSIS_RATE,
-      phase = (2 * Math.PI * (cfo * i / ANALYSIS_RATE + 0.5 * driftHzPerSecond * elapsed ** 2)),
+      phase =
+        2 * Math.PI * (cfo * i / ANALYSIS_RATE + 0.5 * driftHzPerSecond * elapsed ** 2),
       c = Math.cos(phase),
       s = Math.sin(phase),
       a = r[i],
