@@ -77,6 +77,20 @@ export interface ReceiverState {
   progress: number;
   recoveries: number;
   decodeMs: number;
+  pipeline: {
+    usbReadAvgMs: number;
+    usbReadMaxMs: number;
+    usbReads: number;
+    captureIntervalMs: number;
+    captureQueueWaitMs: number;
+    captureOverruns: number;
+    decodeMs: number;
+    decodeLoadPercent: number;
+    transportBytesPerSecond: number;
+    playbackBufferedAheadSec: number | null;
+    playbackReadyState: number;
+    playbackWaitingEvents: number;
+  };
 }
 export const initialState: ReceiverState;
 export class Receiver {
