@@ -202,7 +202,8 @@ export function synchronize(re, im) {
     ),
     estimates = new Float64Array(symbolCount),
     weights = new Float64Array(symbolCount);
-  let trackingDeviation = 0;
+  let trackingDeviation = 0,
+    maximumDeviation = 0;
   for (let j = 0; j < symbolCount; j++) {
     const at = best.timing + j * period,
       a = pr[at + best.guard] - pr[at],
@@ -214,6 +215,7 @@ export function synchronize(re, im) {
     estimate += Math.round((globalCfo - estimate) / spacing) * spacing;
     estimates[j] = estimate;
     weights[j] = coherence;
+    maximumDeviation = Math.max(maximumDeviation, Math.abs(estimate - globalCfo));
   }
   const spectra = [];
   for (let j = 0; j < symbolCount; j++) {
@@ -229,7 +231,10 @@ export function synchronize(re, im) {
     }
     const localCfo = totalWeight > 0.05 ? weighted / totalWeight : globalCfo,
       confidence = Math.min(1, Math.max(0, (weights[j] - 0.15) / 0.65)),
-      trackedCfo = globalCfo + (localCfo - globalCfo) * confidence;
+      trackedCfo =
+        maximumDeviation > 2
+          ? globalCfo + (localCfo - globalCfo) * confidence
+          : globalCfo;
     trackingDeviation += Math.abs(trackedCfo - globalCfo);
     const start = fftStart + j * period;
     const r = re.slice(start, start + n),
