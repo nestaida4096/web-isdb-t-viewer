@@ -167,11 +167,12 @@ test('precomputed carrier maps preserve frequency and I/Q deinterleaving', () =>
     ),
   );
   const carriers = new Float32Array(4 * 432 * 2);
+  const sampleValue = (symbol, carrier) => Math.fround((symbol * 432 + carrier + 1) / 2048);
   for (let symbol = 0; symbol < 4; symbol++)
     for (let carrier = 0; carrier < 432; carrier++) {
       const at = 2 * (symbol * 432 + carrier);
-      carriers[at] = symbol * 1000 + carrier;
-      carriers[at + 1] = -(symbol * 1000 + carrier);
+      carriers[at] = sampleValue(symbol, carrier);
+      carriers[at + 1] = -sampleValue(symbol, carrier);
     }
   const actual = deinterleave(carriers, 0, 0);
   const positions = Array.from({ length: 4 }, (_, symbol) =>
@@ -187,7 +188,7 @@ test('precomputed carrier maps preserve frequency and I/Q deinterleaving', () =>
       qCarrier = qSample % 384,
       iSource = positions[iSymbol][FREQUENCY_PERM[iCarrier]],
       qSource = positions[qSymbol][FREQUENCY_PERM[qCarrier]];
-    assert.equal(actual[2 * sample], iSymbol * 1000 + iSource);
-    assert.equal(actual[2 * sample + 1], -(qSymbol * 1000 + qSource));
+    assert.equal(actual[2 * sample], sampleValue(iSymbol, iSource));
+    assert.equal(actual[2 * sample + 1], -sampleValue(qSymbol, qSource));
   }
 });
