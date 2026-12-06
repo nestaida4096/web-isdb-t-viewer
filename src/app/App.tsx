@@ -118,7 +118,12 @@ function App() {
     ['Transport decode', format(metrics?.stageTimingsMs?.transportDecodeMs, ' ms', 0)],
     ['Worker total', format(metrics?.stageTimingsMs?.workerTotalMs, ' ms', 0)],
     ['CFO drift', format(metrics?.cfoDriftEstimateHz, ' Hz', 2)],
-    ['Viterbi passes', transport?.viterbiPasses?.toLocaleString() ?? '—'],
+    [
+      'Viterbi passes',
+      transport
+        ? `${transport.viterbiFullPasses ?? 0} full + ${transport.viterbiProbePasses ?? 0} probe`
+        : '—',
+    ],
     ['Dropped windows', String(state.dropped)],
     ['Playback recoveries', String(state.recoveries)],
     ['MER', format(metrics?.merDb, ' dB')],
