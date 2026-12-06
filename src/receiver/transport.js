@@ -205,7 +205,8 @@ export function decodeTransport(carriers, metrics, progress = () => {}) {
     probeLength = Math.min(soft.length, 180000);
   let best = { score: 0 },
     selectedPhase = -1,
-    viterbiPasses = 0;
+    viterbiProbePasses = 0,
+    viterbiFullPasses = 0;
   // Probe a short prefix first. Packet sync is normally identifiable well
   // before the full capture has been decoded, avoiding a full-length Viterbi
   // pass for every possible puncture phase.
@@ -213,8 +214,8 @@ export function decodeTransport(carriers, metrics, progress = () => {}) {
     progress(`Viterbi phase probe ${phase + 1}/${puncturePhases}`);
     const probe = viterbi(soft.subarray(0, probeLength), frame.rateIndex, phase),
       alignment = packetAlignment(probe);
-    viterbiPasses++;
-    if (alignment.score > best.score) best = { ...alignment, puncturePhase: phase };
+    viterbiProbePasses++;
+    if (alignment.score > best.score); best = { ...alignment, puncturePhase: phase };
     if (alignment.score >= 0.85) {
       selectedPhase = phase;
       break;
@@ -223,7 +224,7 @@ export function decodeTransport(carriers, metrics, progress = () => {}) {
   if (selectedPhase >= 0) {
     progress('Full Viterbi decode');
     const bits = viterbi(soft, frame.rateIndex, selectedPhase);
-    viterbiPasses++;
+    viterbiFullPasses++;
     best = { ...packetAlignment(bits), puncturePhase: selectedPhase };
   } else {
     // A weak or noisy prefix is not sufficient to choose a phase. Preserve
@@ -233,14 +234,15 @@ export function decodeTransport(carriers, metrics, progress = () => {}) {
       progress(`Viterbi full search ${phase + 1}/${puncturePhases}`);
       const bits = viterbi(soft, frame.rateIndex, phase),
         alignment = packetAlignment(bits);
-      viterbiPasses++;
+      viterbiFullPasses++;
       if (alignment.score > best.score) best = { ...alignment, puncturePhase: phase };
       if (alignment.score > 0.85) break;
     }
   }
   info.syncScore = best.score;
   info.puncturePhase = best.puncturePhase;
-  info.viterbiPasses = viterbiPasses;
+  info.viterbiProbePasses = viterbiProbePasses;
+  info.viterbiFullPasses = viterbiFullPasses;
   if (best.score < 0.15)
     return { ...info, bytes: new Uint8Array(), error: 'No transport packet synchronization' };
   progress('Byte deinterleaving and RS correction');
