@@ -271,6 +271,15 @@ export function synchronize(re, im) {
 }
 
 const bin = (k, offset) => (k - 216 + offset + FFT_SIZE) % FFT_SIZE;
+// Decision-directed QPSK error power against the nearest ideal constellation point.
+// Ideal symbols have unit average energy, so sqrt(mean(errorPower)) is normalized EVM.
+export function qpskDecisionErrorPower(real, imag) {
+  const ideal = Math.SQRT1_2;
+  const referenceReal = real < 0 ? -ideal : ideal;
+  const referenceImag = imag < 0 ? -ideal : ideal;
+  return (real - referenceReal) ** 2 + (imag - referenceImag) ** 2;
+}
+
 export function equalize(spectra, retainCarriers = false) {
   let bestScore = -1,
     bestOffset = 0,
@@ -363,7 +372,7 @@ export function equalize(spectra, retainCarriers = false) {
         s = Math.sin(phase);
       const zr = (vr * c + vi * s) / amp,
         zi = (vi * c - vr * s) / amp;
-      error += (Math.abs(zr) - Math.SQRT1_2) ** 2 + (Math.abs(zi) - Math.SQRT1_2) ** 2;
+      error += qpskDecisionErrorPower(zr, zi);
       if (count % stride === 0) points.push(zr, zi);
       count++;
     }
