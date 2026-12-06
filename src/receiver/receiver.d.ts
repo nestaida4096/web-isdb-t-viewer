@@ -16,6 +16,14 @@ export interface ReceptionResult {
     evmPercent: number | null;
     merDb: number | null;
     totalCfoHz: number;
+    targetRfHz: number | null;
+    requestedTunerRfHz: number | null;
+    pllDerivedRfHz: number | null;
+    pllDerivedRfErrorHz: number | null;
+    requestedSampleRateHz: number | null;
+    actualSampleRateHz: number;
+    sampleRateErrorHz: number | null;
+    offset: number;
     clippedPercent: number;
     symbols: number;
     guardRatio: string;
