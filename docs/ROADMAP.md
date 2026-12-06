@@ -127,7 +127,8 @@ Requirements:
 - Added a synchronization history table and summary counters to the UI.
 - Included synchronization history and counters in the copyable diagnostic bundle (schema version 2).
 - Added unit tests for lock loss/recovery accounting, analysis errors, history bounds, and initial-state isolation.
-- Build, lint, and test execution for these changes is still pending; this stage is not complete until those checks pass and the time-series data is reviewed during real reception.
+- The first local verification run reported one test failure in post-recovery outage accounting and one lint error in the playback metrics callback dependency list; both issues have been corrected in follow-up commits.
+- The build passed in that run. The full test suite and lint must be rerun against the follow-up fixes; this stage is not complete until those checks pass and the time-series data is reviewed during real reception.
 
 ### Stage 2 — Pending
 
