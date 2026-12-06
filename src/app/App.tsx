@@ -143,6 +143,13 @@ function App() {
                   viterbiFullPasses: result.transport.viterbiFullPasses ?? null,
                   viterbiProbePasses: result.transport.viterbiProbePasses ?? null,
                   byteLength: result.transport.bytes?.length ?? null,
+                  packetHeaderSamples: result.transport.bytes
+                    ? Array.from(
+                        { length: Math.min(128, Math.floor(result.transport.bytes.length / 188)) },
+                        (_, index) =>
+                          Array.from(result.transport.bytes.subarray(index * 188, index * 188 + 4)),
+                      )
+                    : null,
                 }
               : null,
             diagnostics: {
