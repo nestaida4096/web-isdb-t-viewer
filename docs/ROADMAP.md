@@ -118,7 +118,27 @@ Requirements:
 
 ## Current status
 
-- The receiver exposes initial snapshot diagnostics for USB read latency, capture interval, capture queue wait, capture overruns, decode load, TS output rate, and playback buffer state.
-- These initial measurements are not yet sufficient to establish the root cause of intermittent buffer exhaustion or synchronization degradation.
-- Time-series synchronization history, USB request backlog, IQ receive/consume accounting, and queue occupancy measurements remain to be implemented or verified.
-- No stage in this roadmap is marked complete by this document.
+### Stage 1 — In progress
+
+- Added a rolling history of up to 120 analyzed capture windows with capture-completion timestamps.
+- Each history sample records CP correlation, total residual CFO, CFO drift estimate, pilot coherence, lock state, and failure reason.
+- Added per-session counts for analyzed windows, synchronization failures, recovery events, consecutive failures, last recovery duration, and the outage duration at the latest sample.
+- Added a synchronization history table and summary counters to the UI.
+- Included synchronization history and counters in the copyable diagnostic bundle (schema version 2).
+- Added unit tests for lock loss/recovery accounting, analysis errors, history bounds, and initial-state isolation.
+- Build, lint, and test execution for these changes is still pending; this stage is not complete until those checks pass and the time-series data is reviewed during real reception.
+
+### Stage 2 — Pending
+
+- Existing USB latency and capture-overrun snapshot metrics remain available.
+- USB request backlog, IQ receive/consume accounting, latency distribution, and queue occupancy history are not yet implemented or verified.
+
+### Stage 3 — Pending
+
+- No new demodulation-chain changes are included in this Stage 1 work.
+
+### Stage 4 — Pending
+
+- No further real-time optimization is included in this Stage 1 work.
+
+The current diagnostics are implementation progress, not evidence of successful real-hardware validation. No stage is marked complete.
