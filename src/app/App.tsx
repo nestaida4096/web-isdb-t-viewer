@@ -114,7 +114,7 @@ function App() {
     ['Decode time', format(state.decodeMs / 1000, ' s', 2)],
     ['Input interval', format(state.inputIntervalMs / 1000, ' s', 2)],
     ['Queue wait', format(state.queueWaitMs / 1000, ' s', 2)],
-    ['Realtime factor', format(state.realtimeFactor, '×', 2)],
+    ['Realtime factor (<1 = behind)', state.realtimeFactor > 0 ? format(state.realtimeFactor, '×', 2) : '—'],
     ['Dropped windows', String(state.dropped)],
     ['Playback recoveries', String(state.recoveries)],
     ['MER', format(metrics?.merDb, ' dB')],
