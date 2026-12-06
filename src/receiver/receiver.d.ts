@@ -1,6 +1,12 @@
 import type { LiveTransport } from '../media/live-transport.js';
 export interface ReceptionResult {
   points: Float32Array;
+  /** Pre-equalization FFT carrier samples, normalized for display. */
+  raw: Float32Array;
+  /** Bounded ADC-domain IQ samples captured before DC removal and tuning. */
+  diagnostics: {
+    inputIQ: Float32Array;
+  };
   spectrum: { x: Float32Array; y: Float32Array };
   metrics: {
     locked: boolean;
