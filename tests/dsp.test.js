@@ -108,6 +108,8 @@ test('noise does not claim synchronization and DC does not invent QPSK', () => {
   assert.equal(dc.metrics.locked, false);
   assert.equal(dc.metrics.clearQpsk, false);
   assert.equal(dc.metrics.evmPercent, null);
+  for (const key of ['spectrumMs', 'resampleAndMixMs', 'synchronizationMs', 'equalizationMs'])
+    assert.ok(Number.isFinite(dc.metrics.stageTimingsMs[key]));
 });
 const fixture = 'experiments/one-seg/results/ch27-g28.cu8';
 test('real capture agrees with Python reference', { skip: !existsSync(fixture) }, () => {
