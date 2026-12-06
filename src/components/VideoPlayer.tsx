@@ -64,6 +64,10 @@ export function VideoPlayer({
           element.removeEventListener('waiting', onWaiting);
         };
       } catch (error) {
+        element.removeEventListener('progress', reportBuffer);
+        element.removeEventListener('timeupdate', reportBuffer);
+        element.removeEventListener('playing', reportBuffer);
+        element.removeEventListener('waiting', onWaiting);
         queueMicrotask(() => reportError(error instanceof Error ? error.message : String(error)));
         return;
       }
