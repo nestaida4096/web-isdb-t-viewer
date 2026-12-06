@@ -88,7 +88,7 @@ function App() {
   const actionDisabled = state.busy || state.running;
   const metrics = state.result?.metrics,
     transport = state.result?.transport;
-  const receptionQuality = calculateReceptionQuality(metrics, transport);
+  const receptionQuality = state.running ? calculateReceptionQuality(metrics, transport) : null;
   const qualityColor =
     receptionQuality === null ? 'gray' :
     receptionQuality.score < 40 ? 'red' :
