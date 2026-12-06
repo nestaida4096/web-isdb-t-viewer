@@ -88,6 +88,26 @@ test('decoder continues after a corrupt capture and publishes live transport', a
   assert.equal(receiver.state.error, '');
   assert.equal(receiver.processing, false);
 });
+test('transport discontinuities do not recreate the live playback stream', async () => {
+  const receiver = new Receiver(() => {});
+  const stream = new LiveTransport();
+  receiver.emit({ running: true, stream });
+  receiver.joiner = {
+    push: (bytes) => ({ bytes, overlap: 0, discontinuity: true }),
+  };
+  receiver.association = { push: (bytes) => bytes };
+  let delivered;
+  stream.subscribe((bytes) => {
+    delivered = bytes;
+  });
+  receiver.pending = { bytes: new Uint8Array(), options: {}, capturedAt: Date.now() };
+  receiver.analyze = async () => ({ transport: { bytes: transport() } });
+  await receiver.drain(receiver.epoch);
+  assert.equal(receiver.state.stream, stream);
+  assert.equal(stream.closed, false);
+  assert.deepEqual(delivered, transport());
+  assert.ok(receiver.state.logs.some((line) => line.includes('continuing playback')));
+});
 test('log history is bounded', () => {
   const receiver = new Receiver(() => {});
   for (let i = 0; i < 250; i++) receiver.log(String(i));
