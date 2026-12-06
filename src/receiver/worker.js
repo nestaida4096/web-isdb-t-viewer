@@ -18,6 +18,7 @@ self.onmessage = ({ data }) => {
       result.correlation.buffer,
       result.raw.buffer,
       result.points.buffer,
+      result.diagnostics.inputIQ.buffer,
     ];
     if (result.transport) transfers.push(result.transport.bytes.buffer);
     self.postMessage({ result }, transfers);
