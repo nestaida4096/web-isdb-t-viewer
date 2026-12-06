@@ -215,7 +215,7 @@ export function decodeTransport(carriers, metrics, progress = () => {}) {
     const probe = viterbi(soft.subarray(0, probeLength), frame.rateIndex, phase),
       alignment = packetAlignment(probe);
     viterbiProbePasses++;
-    if (alignment.score > best.score); best = { ...alignment, puncturePhase: phase };
+    if (alignment.score > best.score) best = { ...alignment, puncturePhase: phase };
     if (alignment.score >= 0.85) {
       selectedPhase = phase;
       break;
