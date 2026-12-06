@@ -153,6 +153,29 @@ test('UHF channel frequencies and malformed IQ', () => {
   assert.throws(() => analyzeIQ(new Uint8Array(2048001)));
 });
 
+test('reports requested and PLL-derived tuning separately from residual DSP CFO', () => {
+  const bytes = new Uint8Array(2048000).fill(128);
+  const result = analyzeIQ(bytes, {
+    sampleRate: 2048000,
+    offset: 400000,
+    tuning: {
+      targetRfHz: 503142857.142857,
+      requestedTunerRfHz: 503542857.142857,
+      pllDerivedRfHz: 503542857.125,
+      requestedSampleRateHz: 2048000,
+      actualSampleRateHz: 2047999.5,
+    },
+  });
+  assert.equal(result.metrics.targetRfHz, 503142857.142857);
+  assert.equal(result.metrics.requestedTunerRfHz, 503542857.142857);
+  assert.equal(result.metrics.pllDerivedRfHz, 503542857.125);
+  assert.ok(Math.abs(result.metrics.pllDerivedRfErrorHz + 0.017857) < 1e-5);
+  assert.equal(result.metrics.requestedSampleRateHz, 2048000);
+  assert.equal(result.metrics.actualSampleRateHz, 2047999.5);
+  assert.equal(result.metrics.sampleRateErrorHz, -0.5);
+  assert.equal(result.metrics.offset, 400000);
+});
+
 test('recursive frequency shift matches direct trigonometry throughout six-second windows', () => {
   for (const frequency of [
     -401000, -400000, -399000, -251.8143, 0, 399000, 399935.82589286566, 400000, 401000,
