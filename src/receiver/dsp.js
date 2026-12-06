@@ -195,7 +195,8 @@ export function synchronize(re, im) {
   const globalCfo = (Math.atan2(globalImag, globalReal) * ANALYSIS_RATE) / (TAU * n),
     spacing = ANALYSIS_RATE / n,
     period = n + best.guard,
-    symbolCount = Math.floor((re.length - best.timing - best.guard - n) / period) + 1,
+    fftStart = best.timing + best.guard - 8,
+    symbolCount = Math.floor((re.length - fftStart - n) / period) + 1,
     estimates = new Float64Array(symbolCount),
     weights = new Float64Array(symbolCount);
   let trackingDeviation = 0;
@@ -227,7 +228,7 @@ export function synchronize(re, im) {
       confidence = Math.min(1, Math.max(0, (weights[j] - 0.15) / 0.65)),
       trackedCfo = globalCfo + (localCfo - globalCfo) * confidence;
     trackingDeviation += Math.abs(trackedCfo - globalCfo);
-    const start = best.timing + best.guard + j * period - 8;
+    const start = fftStart + j * period;
     const r = re.slice(start, start + n),
       q = im.slice(start, start + n);
     frequencyShift(r, q, -trackedCfo, ANALYSIS_RATE, start);
