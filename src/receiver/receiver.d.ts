@@ -13,6 +13,15 @@ export interface ReceptionResult {
     clippedPercent: number;
     symbols: number;
     guardRatio: string;
+    cfoDriftEstimateHz: number;
+    stageTimingsMs: {
+      spectrumMs: number;
+      resampleAndMixMs: number;
+      synchronizationMs: number;
+      equalizationMs: number;
+      transportDecodeMs?: number;
+      workerTotalMs?: number;
+    };
   };
   transport?: {
     bytes: Uint8Array;
@@ -22,6 +31,8 @@ export interface ReceptionResult {
     tmccFrames: number;
     error?: string;
     parameters?: { rateIndex: number; interleave: number };
+    viterbiFullPasses?: number;
+    viterbiProbePasses?: number;
   };
 }
 export interface ProgramEvent {
