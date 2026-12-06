@@ -404,7 +404,9 @@ export function analyzeIQ(
     Math.abs(offset - TUNER_OFFSET) > 1000
   )
     throw new Error('IQ requires 2.048 MS/s and a +400 kHz tuner offset');
-  progress('Spectrum and resampling');
+  const stageTimingsMs = {};
+  let stageStarted = performance.now();
+  progress('Spectrum');
   const skip = Math.round(sampleRate * 0.2),
     size = bytes.length / 2 - skip;
   const re = new Float64Array(size),
@@ -426,12 +428,19 @@ export function analyzeIQ(
     im[i] -= mi;
   }
   const psd = spectrum(re, im, sampleRate, offset);
+  stageTimingsMs.spectrumMs = performance.now() - stageStarted;
+  stageStarted = performance.now();
   frequencyShift(re, im, offset, sampleRate);
   const [r, q] = resample(re, im, sampleRate);
+  stageTimingsMs.resampleAndMixMs = performance.now() - stageStarted;
   progress('OFDM synchronization');
+  stageStarted = performance.now();
   const sync = synchronize(r, q);
+  stageTimingsMs.synchronizationMs = performance.now() - stageStarted;
   progress('Pilot search and equalization');
+  stageStarted = performance.now();
   const eq = equalize(sync.spectra, decode);
+  stageTimingsMs.equalizationMs = performance.now() - stageStarted;
   const metrics = {
     mode: 3,
     sampleRate,
