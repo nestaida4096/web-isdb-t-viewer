@@ -73,7 +73,7 @@ function App() {
       playbackReadyState: number;
       playbackWaitingEvents: number;
     }) => receiver.reportPlaybackMetrics(metrics),
-    [],
+    [receiver],
   );
   useEffect(() => {
     const instance = receiver;
