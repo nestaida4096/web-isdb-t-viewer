@@ -89,13 +89,15 @@ export interface ReceiverState {
       totalCfoHz: number | null;
       cfoDriftEstimateHz: number | null;
       pilotCoherence: number | null;
-      locked: boolean;
+      locked: boolean | null;
+      status: 'locked' | 'unlocked' | 'analysis-error';
       failureReason: string | null;
       recoveryMs: number | null;
     }[];
     stats: {
       windows: number;
       failures: number;
+      analysisErrors: number;
       recoveries: number;
       consecutiveFailures: number;
       lastRecoveryMs: number | null;
