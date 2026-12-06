@@ -20,6 +20,17 @@ export const initialState = {
   progress: 0,
   recoveries: 0,
   decodeMs: 0,
+  synchronization: {
+    history: [],
+    stats: {
+      windows: 0,
+      failures: 0,
+      recoveries: 0,
+      consecutiveFailures: 0,
+      lastRecoveryMs: null,
+      currentOutageMs: 0,
+    },
+  },
   pipeline: {
     usbReadAvgMs: 0,
     usbReadMaxMs: 0,
@@ -42,6 +53,56 @@ export class Receiver {
     this.jobs = new Set();
     this.programInformation = new ProgramInformation();
     this.epoch = 0;
+  }
+  recordSynchronization(metrics, failureReason = null, now = performance.now()) {
+    const previous = this.state.synchronization;
+    const previousStats = previous.stats;
+    const failed = Boolean(failureReason) || !metrics?.locked;
+    let outageStartedAt = this.syncOutageStartedAt ?? null;
+    let recoveryMs = null;
+
+    if (failed) {
+      if (outageStartedAt === null) outageStartedAt = now;
+      this.syncOutageStartedAt = outageStartedAt;
+    } else {
+      if (outageStartedAt !== null) {
+        recoveryMs = Math.max(0, now - outageStartedAt);
+        this.syncOutageStartedAt = null;
+      }
+    }
+
+    const reason = failureReason ??
+      (metrics?.locked ? null :
+        metrics?.cpCorrelation <= 0.5 ? 'CP correlation below lock threshold' :
+        metrics?.pilotCoherence <= 0.8 ? 'Pilot coherence below lock threshold' :
+        'Synchronization quality below lock criteria');
+    const sample = {
+      sequence: previousStats.windows + 1,
+      timestamp: new Date().toISOString(),
+      elapsedMs: Math.max(0, now - (this.syncSessionStartedAt ?? now)),
+      cpCorrelation: metrics?.cpCorrelation ?? null,
+      totalCfoHz: metrics?.totalCfoHz ?? null,
+      cfoDriftEstimateHz: metrics?.cfoDriftEstimateHz ?? null,
+      pilotCoherence: metrics?.pilotCoherence ?? null,
+      locked: !failed,
+      failureReason: failed ? reason : null,
+      recoveryMs,
+    };
+    const stats = {
+      windows: previousStats.windows + 1,
+      failures: previousStats.failures + (failed ? 1 : 0),
+      recoveries: previousStats.recoveries + (recoveryMs === null ? 0 : 1),
+      consecutiveFailures: failed ? previousStats.consecutiveFailures + 1 : 0,
+      lastRecoveryMs: recoveryMs ?? previousStats.lastRecoveryMs,
+      currentOutageMs: failed && outageStartedAt !== null ? Math.max(0, now - outageStartedAt) : 0,
+    };
+    this.emit({
+      synchronization: {
+        history: [...previous.history, sample].slice(-120),
+        stats,
+      },
+    });
+    return sample;
   }
   reportPlaybackMetrics(metrics) {
     this.emit({ pipeline: { ...this.state.pipeline, ...metrics } });
@@ -189,9 +250,15 @@ export class Receiver {
       recoveries: 0,
       decodeMs: 0,
       pipeline: { ...initialState.pipeline },
+      synchronization: {
+        history: [],
+        stats: { ...initialState.synchronization.stats },
+      },
       status: 'Tuning',
     });
     this.processing = false;
+    this.syncSessionStartedAt = performance.now();
+    this.syncOutageStartedAt = null;
     try {
       await device.setGain(gain);
       const sampleRate = await device.setSampleRate(SAMPLE_RATE);
@@ -310,10 +377,13 @@ export class Receiver {
         this.emit({
           pipeline: { ...this.state.pipeline, captureQueueWaitMs: queueWaitMs },
         });
+        let analysisCompleted = false;
         try {
           const decodeStarted = performance.now();
           const result = await this.analyze(capture.bytes, capture.options);
+          analysisCompleted = true;
           if (epoch !== this.epoch) return;
+          this.recordSynchronization(result.metrics);
           const decodeElapsedMs = performance.now() - decodeStarted;
           const budgetMs = capture.captureIntervalMs || (187 * 32768 / capture.options.sampleRate) * 1000;
           const transportBytes = result.transport?.bytes?.length ?? 0;
@@ -354,7 +424,11 @@ export class Receiver {
             latency: (Date.now() - capture.capturedAt) / 1000,
           });
         } catch (error) {
-          if (epoch === this.epoch) this.emit({ error: error.message, status: 'Searching' });
+          if (epoch === this.epoch) {
+            if (!analysisCompleted)
+              this.recordSynchronization(null, error.message || 'DSP analysis failed');
+            this.emit({ error: error.message, status: 'Searching' });
+          }
         }
       }
     } finally {
