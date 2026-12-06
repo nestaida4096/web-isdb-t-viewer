@@ -174,7 +174,6 @@ export function synchronize(re, im) {
       const a = pr[i + guard] - pr[i],
         b = pi[i + guard] - pi[i];
       const denom = Math.sqrt((e1[i + guard] - e1[i]) * (e2[i + guard] - e2[i]));
-      // Input is bounded 8-bit IQ; scaled hypot is unnecessary in this hot loop.
       folded[i % period] += Math.sqrt(a * a + b * b) / Math.max(1e-15, denom) / blocks;
     }
     let timing = 0;
@@ -182,18 +181,65 @@ export function synchronize(re, im) {
     candidates[guard] = folded[timing];
     if (folded[timing] > best.score) best = { score: folded[timing], guard, timing, folded };
   }
-  let a = 0,
-    b = 0;
+
+  // Estimate fractional carrier offset independently for each OFDM symbol.
+  // A capture-wide estimate alone cannot follow oscillator drift during a
+  // multi-second USB capture; residual CFO then creates inter-carrier
+  // interference even when symbol timing remains locked.
+  let globalReal = 0,
+    globalImag = 0;
   for (let i = best.timing; i + best.guard <= size; i += n + best.guard) {
-    a += pr[i + best.guard] - pr[i];
-    b += pi[i + best.guard] - pi[i];
+    globalReal += pr[i + best.guard] - pr[i];
+    globalImag += pi[i + best.guard] - pi[i];
   }
-  const cfo = (Math.atan2(b, a) * ANALYSIS_RATE) / (TAU * n),
-    spectra = [];
-  for (let start = best.timing + best.guard - 8; start + n <= re.length; start += n + best.guard) {
+  const globalCfo = (Math.atan2(globalImag, globalReal) * ANALYSIS_RATE) / (TAU * n),
+    spacing = ANALYSIS_RATE / n,
+    period = n + best.guard,
+    fftStart = best.timing + best.guard - 8,
+    symbolCount = Math.min(
+      Math.floor((re.length - fftStart - n) / period) + 1,
+      Math.floor((size - best.timing - best.guard) / period) + 1,
+    ),
+    estimates = new Float64Array(symbolCount),
+    weights = new Float64Array(symbolCount);
+  let trackingDeviation = 0,
+    maximumDeviation = 0;
+  for (let j = 0; j < symbolCount; j++) {
+    const at = best.timing + j * period,
+      a = pr[at + best.guard] - pr[at],
+      b = pi[at + best.guard] - pi[at],
+      energyA = e1[at + best.guard] - e1[at],
+      energyB = e2[at + best.guard] - e2[at],
+      coherence = Math.hypot(a, b) / Math.max(1e-15, Math.sqrt(energyA * energyB));
+    let estimate = (Math.atan2(b, a) * ANALYSIS_RATE) / (TAU * n);
+    estimate += Math.round((globalCfo - estimate) / spacing) * spacing;
+    estimates[j] = estimate;
+    weights[j] = coherence;
+    maximumDeviation = Math.max(maximumDeviation, Math.abs(estimate - globalCfo));
+  }
+  const spectra = [];
+  for (let j = 0; j < symbolCount; j++) {
+    // A short symmetric weighted average suppresses CP-estimator noise while
+    // still following gradual frequency drift. Weak CP observations fall
+    // back toward the capture-wide estimate instead of steering the NCO.
+    let weighted = 0,
+      totalWeight = 0;
+    for (let k = Math.max(0, j - 2); k <= Math.min(symbolCount - 1, j + 2); k++) {
+      const weight = weights[k];
+      weighted += estimates[k] * weight;
+      totalWeight += weight;
+    }
+    const localCfo = totalWeight > 0.05 ? weighted / totalWeight : globalCfo,
+      confidence = Math.min(1, Math.max(0, (weights[j] - 0.15) / 0.65)),
+      trackedCfo =
+        maximumDeviation > 2
+          ? globalCfo + (localCfo - globalCfo) * confidence
+          : globalCfo;
+    trackingDeviation += Math.abs(trackedCfo - globalCfo);
+    const start = fftStart + j * period;
     const r = re.slice(start, start + n),
       q = im.slice(start, start + n);
-    frequencyShift(r, q, -cfo, ANALYSIS_RATE, start);
+    frequencyShift(r, q, -trackedCfo, ANALYSIS_RATE, start);
     fft(r, q);
     spectra.push([r, q]);
   }
@@ -204,7 +250,8 @@ export function synchronize(re, im) {
       cpCorrelation: best.score,
       guard: best.guard,
       guardRatio: `1/${n / best.guard}`,
-      fractionalCfoHz: cfo,
+      fractionalCfoHz: globalCfo,
+      cfoTrackingDeviationHz: trackingDeviation / Math.max(1, symbolCount),
       guardCandidates: candidates,
     },
   };
