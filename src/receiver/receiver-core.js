@@ -20,6 +20,20 @@ export const initialState = {
   progress: 0,
   recoveries: 0,
   decodeMs: 0,
+  pipeline: {
+    usbReadAvgMs: 0,
+    usbReadMaxMs: 0,
+    usbReads: 0,
+    captureIntervalMs: 0,
+    captureQueueWaitMs: 0,
+    captureOverruns: 0,
+    decodeMs: 0,
+    decodeLoadPercent: 0,
+    transportBytesPerSecond: 0,
+    playbackBufferedAheadSec: null,
+    playbackReadyState: 0,
+    playbackWaitingEvents: 0,
+  },
 };
 export class Receiver {
   constructor(update) {
@@ -171,6 +185,7 @@ export class Receiver {
       latency: 0,
       recoveries: 0,
       decodeMs: 0,
+      pipeline: { ...initialState.pipeline },
       status: 'Tuning',
     });
     this.processing = false;
@@ -202,13 +217,19 @@ export class Receiver {
         stride = 187;
       let bytes = new Uint8Array(count * block * 2),
         index = 0,
-        capturedAt = Date.now();
+        capturedAt = Date.now(),
+        lastCaptureAt = 0,
+        readCount = 0,
+        readAverageMs = 0,
+        readMaxMs = 0;
       // Keep USB reads outstanding even while workers decode the previous capture.
-      const read = () =>
-        device.readSamples(block).then(
-          (data) => ({ data }),
-          (error) => ({ error }),
+      const read = () => {
+        const started = performance.now();
+        return device.readSamples(block).then(
+          (data) => ({ data, elapsedMs: performance.now() - started }),
+          (error) => ({ error, elapsedMs: performance.now() - started }),
         );
+      };
       const reads = Array.from({ length: 4 }, read);
       while (epoch === this.epoch) {
         let timer;
@@ -223,6 +244,19 @@ export class Receiver {
         ]).finally(() => clearTimeout(timer));
         if (epoch !== this.epoch) break;
         if (packet.error) throw packet.error;
+        readCount++;
+        readAverageMs += (packet.elapsedMs - readAverageMs) / readCount;
+        readMaxMs = Math.max(readMaxMs, packet.elapsedMs);
+        if (readCount % 16 === 0) {
+          this.emit({
+            pipeline: {
+              ...this.state.pipeline,
+              usbReadAvgMs: readAverageMs,
+              usbReadMaxMs: readMaxMs,
+              usbReads: readCount,
+            },
+          });
+        }
         if (packet.data.byteLength !== block * 2)
           throw new Error('Short USB read. Reconnect the receiver.');
         reads.push(read());
@@ -234,9 +268,20 @@ export class Receiver {
         // windows fall behind. The full decode already produces the same
         // spectrum and OFDM metrics together with transport results.
         if (index === count) {
+          const now = performance.now();
+          const captureIntervalMs = lastCaptureAt ? now - lastCaptureAt : 0;
+          lastCaptureAt = now;
+          const captureOverruns = this.state.pipeline.captureOverruns + (this.pending ? 1 : 0);
           if (this.pending) this.emit({ dropped: this.state.dropped + 1 });
           const overlap = bytes.slice(stride * block * 2);
-          this.pending = { bytes, options, capturedAt };
+          this.pending = { bytes, options, capturedAt, enqueuedAt: now, captureIntervalMs };
+          this.emit({
+            pipeline: {
+              ...this.state.pipeline,
+              captureIntervalMs,
+              captureOverruns,
+            },
+          });
           void this.drain(epoch);
           bytes = new Uint8Array(count * block * 2);
           bytes.set(overlap);
@@ -258,11 +303,27 @@ export class Receiver {
       while (this.pending && epoch === this.epoch) {
         const capture = this.pending;
         this.pending = null;
+        const queueWaitMs = Math.max(0, performance.now() - capture.enqueuedAt);
+        this.emit({
+          pipeline: { ...this.state.pipeline, captureQueueWaitMs: queueWaitMs },
+        });
         try {
           const decodeStarted = performance.now();
           const result = await this.analyze(capture.bytes, capture.options);
           if (epoch !== this.epoch) return;
-          this.emit({ result, decodeMs: performance.now() - decodeStarted });
+          const decodeElapsedMs = performance.now() - decodeStarted;
+          const budgetMs = capture.captureIntervalMs || (187 * 32768 / capture.options.sampleRate) * 1000;
+          const transportBytes = result.transport?.bytes?.length ?? 0;
+          this.emit({
+            result,
+            decodeMs: decodeElapsedMs,
+            pipeline: {
+              ...this.state.pipeline,
+              decodeMs: decodeElapsedMs,
+              decodeLoadPercent: (decodeElapsedMs / budgetMs) * 100,
+              transportBytesPerSecond: transportBytes / Math.max(0.001, budgetMs / 1000),
+            },
+          });
           if (!result.transport.bytes.length) {
             this.emit({ status: 'Searching', error: result.transport.error });
             continue;
