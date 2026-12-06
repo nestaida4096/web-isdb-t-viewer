@@ -196,18 +196,45 @@ export function decodeTransport(carriers, metrics, progress = () => {}) {
     };
   progress(`Time deinterleaving I=${frame.interleave}`);
   const soft = deinterleave(carriers, metrics.firstSpPhase, frame.interleave);
-  let best = { score: 0 };
-  // Unknown puncture phase after removing the acquisition transient.
-  const puncturePhases = [1, 4, 6, 10, 14][frame.rateIndex];
+  const puncturePhases = [1, 4, 6, 10, 14][frame.rateIndex],
+    probeLength = Math.min(soft.length, 180000);
+  let best = { score: 0 },
+    selectedPhase = -1,
+    viterbiPasses = 0;
+  // Probe a short prefix first. Packet sync is normally identifiable well
+  // before the full capture has been decoded, avoiding a full-length Viterbi
+  // pass for every possible puncture phase.
   for (let phase = 0; phase < puncturePhases; phase++) {
-    progress(`Viterbi decoding ${phase + 1}/${puncturePhases}`);
-    const bits = viterbi(soft, frame.rateIndex, phase),
-      alignment = packetAlignment(bits);
+    progress(`Viterbi phase probe ${phase + 1}/${puncturePhases}`);
+    const probe = viterbi(soft.subarray(0, probeLength), frame.rateIndex, phase),
+      alignment = packetAlignment(probe);
+    viterbiPasses++;
     if (alignment.score > best.score) best = { ...alignment, puncturePhase: phase };
-    if (alignment.score > 0.85) break;
+    if (alignment.score >= 0.85) {
+      selectedPhase = phase;
+      break;
+    }
+  }
+  if (selectedPhase >= 0) {
+    progress('Full Viterbi decode');
+    const bits = viterbi(soft, frame.rateIndex, selectedPhase);
+    viterbiPasses++;
+    best = { ...packetAlignment(bits), puncturePhase: selectedPhase };
+  } else {
+    // A weak or noisy prefix is not sufficient to choose a phase. Preserve
+    // the exhaustive full-capture search as the correctness fallback.
+    for (let phase = 0; phase < puncturePhases; phase++) {
+      progress(`Viterbi full search ${phase + 1}/${puncturePhases}`);
+      const bits = viterbi(soft, frame.rateIndex, phase),
+        alignment = packetAlignment(bits);
+      viterbiPasses++;
+      if (alignment.score > best.score) best = { ...alignment, puncturePhase: phase };
+      if (alignment.score > 0.85) break;
+    }
   }
   info.syncScore = best.score;
   info.puncturePhase = best.puncturePhase;
+  info.viterbiPasses = viterbiPasses;
   if (best.score < 0.15)
     return { ...info, bytes: new Uint8Array(), error: 'No transport packet synchronization' };
   progress('Byte deinterleaving and RS correction');
