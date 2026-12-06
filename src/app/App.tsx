@@ -112,6 +112,13 @@ function App() {
   };
   const entries = [
     ['Decode time', format(state.decodeMs / 1000, ' s', 2)],
+    ['Resample / mix', format(metrics?.stageTimingsMs?.resampleAndMixMs, ' ms', 0)],
+    ['OFDM sync', format(metrics?.stageTimingsMs?.synchronizationMs, ' ms', 0)],
+    ['Equalization', format(metrics?.stageTimingsMs?.equalizationMs, ' ms', 0)],
+    ['Transport decode', format(metrics?.stageTimingsMs?.transportDecodeMs, ' ms', 0)],
+    ['Worker total', format(metrics?.stageTimingsMs?.workerTotalMs, ' ms', 0)],
+    ['CFO drift', format(metrics?.cfoDriftEstimateHz, ' Hz', 2)],
+    ['Viterbi passes', transport?.viterbiPasses?.toLocaleString() ?? '—'],
     ['Dropped windows', String(state.dropped)],
     ['Playback recoveries', String(state.recoveries)],
     ['MER', format(metrics?.merDb, ' dB')],
