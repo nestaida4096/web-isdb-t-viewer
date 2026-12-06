@@ -414,10 +414,15 @@ export function analyzeIQ(
   let mr = 0,
     mi = 0,
     clipped = 0;
+  // Keep a bounded view of the incoming ADC IQ before DC removal and tuning.
+  // This is diagnostic-only and does not participate in any DSP decision.
+  const inputIQ = [];
+  const inputStride = Math.max(1, Math.ceil(size / 4096));
   for (let i = 0; i < bytes.length; i++) if (bytes[i] === 0 || bytes[i] === 255) clipped++;
   for (let i = 0; i < size; i++) {
     re[i] = (bytes[2 * (i + skip)] - 127.5) / 128;
     im[i] = (bytes[2 * (i + skip) + 1] - 127.5) / 128;
+    if (i % inputStride === 0) inputIQ.push(re[i], im[i]);
     mr += re[i];
     mi += im[i];
   }
@@ -461,6 +466,11 @@ export function analyzeIQ(
     correlation: sync.folded,
     raw: eq.raw,
     points: eq.points,
+    diagnostics: {
+      // ADC-domain IQ after the initial settling interval, before DC removal,
+      // frequency translation, resampling, synchronization, or equalization.
+      inputIQ: Float32Array.from(inputIQ),
+    },
     metrics,
   };
 }
