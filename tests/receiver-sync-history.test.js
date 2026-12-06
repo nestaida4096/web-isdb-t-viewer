@@ -50,13 +50,15 @@ test('records analysis errors as failures without inventing signal metrics', () 
   receiver.recordSynchronization(null, 'Not enough samples for OFDM analysis', 500);
 
   const sample = receiver.state.synchronization.history[0];
-  assert.equal(sample.locked, false);
+  assert.equal(sample.locked, null);
+  assert.equal(sample.status, 'analysis-error');
   assert.equal(sample.cpCorrelation, null);
   assert.equal(sample.totalCfoHz, null);
   assert.equal(sample.pilotCoherence, null);
   assert.equal(sample.failureReason, 'Not enough samples for OFDM analysis');
-  assert.equal(receiver.state.synchronization.stats.failures, 1);
-  assert.equal(receiver.state.synchronization.stats.consecutiveFailures, 1);
+  assert.equal(receiver.state.synchronization.stats.failures, 0);
+  assert.equal(receiver.state.synchronization.stats.analysisErrors, 1);
+  assert.equal(receiver.state.synchronization.stats.consecutiveFailures, 0);
   assert.equal(receiver.state.synchronization.stats.currentOutageMs, 0);
 });
 
