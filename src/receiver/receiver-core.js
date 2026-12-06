@@ -20,6 +20,9 @@ export const initialState = {
   progress: 0,
   recoveries: 0,
   decodeMs: 0,
+  inputIntervalMs: 0,
+  queueWaitMs: 0,
+  realtimeFactor: 0,
 };
 export class Receiver {
   constructor(update) {
@@ -171,6 +174,9 @@ export class Receiver {
       latency: 0,
       recoveries: 0,
       decodeMs: 0,
+      inputIntervalMs: 0,
+      queueWaitMs: 0,
+      realtimeFactor: 0,
       status: 'Tuning',
     });
     this.processing = false;
@@ -188,7 +194,8 @@ export class Receiver {
         stride = 187;
       let bytes = new Uint8Array(count * block * 2),
         index = 0,
-        capturedAt = Date.now();
+        capturedAt = Date.now(),
+        previousCaptureCompletedAt = 0;
       // Keep USB reads outstanding even while workers decode the previous capture.
       const read = () =>
         device.readSamples(block).then(
@@ -230,9 +237,14 @@ export class Receiver {
             });
         }
         if (index === count) {
+          const completedAt = performance.now();
+          const inputIntervalMs = previousCaptureCompletedAt
+            ? completedAt - previousCaptureCompletedAt
+            : 0;
+          previousCaptureCompletedAt = completedAt;
           if (this.pending) this.emit({ dropped: this.state.dropped + 1 });
           const overlap = bytes.slice(stride * block * 2);
-          this.pending = { bytes, options, capturedAt };
+          this.pending = { bytes, options, capturedAt, completedAt, inputIntervalMs };
           void this.drain(epoch);
           bytes = new Uint8Array(count * block * 2);
           bytes.set(overlap);
@@ -256,9 +268,19 @@ export class Receiver {
         this.pending = null;
         try {
           const decodeStarted = performance.now();
+          const queueWaitMs = Math.max(0, decodeStarted - capture.completedAt);
+          this.emit({
+            queueWaitMs,
+            inputIntervalMs: capture.inputIntervalMs,
+          });
           const result = await this.analyze(capture.bytes, capture.options);
           if (epoch !== this.epoch) return;
-          this.emit({ result, decodeMs: performance.now() - decodeStarted });
+          const decodeMs = performance.now() - decodeStarted;
+          this.emit({
+            result,
+            decodeMs,
+            realtimeFactor: capture.inputIntervalMs > 0 ? capture.inputIntervalMs / decodeMs : 0,
+          });
           if (!result.transport.bytes.length) {
             this.emit({ status: 'Searching', error: result.transport.error });
             continue;
