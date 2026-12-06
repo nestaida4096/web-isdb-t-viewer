@@ -25,6 +25,7 @@ export const initialState = {
     stats: {
       windows: 0,
       failures: 0,
+      analysisErrors: 0,
       recoveries: 0,
       consecutiveFailures: 0,
       lastRecoveryMs: null,
@@ -57,14 +58,15 @@ export class Receiver {
   recordSynchronization(metrics, failureReason = null, now = performance.now(), timestamp = Date.now(), captureContext = {}) {
     const previous = this.state.synchronization;
     const previousStats = previous.stats;
-    const failed = Boolean(failureReason) || !metrics?.locked;
+    const analysisError = Boolean(failureReason) || !metrics;
+    const failed = !analysisError && metrics.locked === false;
     let outageStartedAt = this.syncOutageStartedAt ?? null;
     let recoveryMs = null;
 
     if (failed) {
       if (outageStartedAt === null) outageStartedAt = now;
       this.syncOutageStartedAt = outageStartedAt;
-    } else {
+    } else if (!analysisError && metrics?.locked) {
       if (outageStartedAt !== null) {
         recoveryMs = Math.max(0, now - outageStartedAt);
         this.syncOutageStartedAt = null;
@@ -87,17 +89,20 @@ export class Receiver {
       totalCfoHz: metrics?.totalCfoHz ?? null,
       cfoDriftEstimateHz: metrics?.cfoDriftEstimateHz ?? null,
       pilotCoherence: metrics?.pilotCoherence ?? null,
-      locked: !failed,
-      failureReason: failed ? reason : null,
+      locked: analysisError ? null : Boolean(metrics.locked),
+      status: analysisError ? 'analysis-error' : failed ? 'unlocked' : 'locked',
+      failureReason: analysisError || failed ? reason : null,
       recoveryMs,
     };
     const stats = {
       windows: previousStats.windows + 1,
       failures: previousStats.failures + (failed ? 1 : 0),
+      analysisErrors: previousStats.analysisErrors + (analysisError ? 1 : 0),
       recoveries: previousStats.recoveries + (recoveryMs === null ? 0 : 1),
-      consecutiveFailures: failed ? previousStats.consecutiveFailures + 1 : 0,
+      consecutiveFailures: failed ? previousStats.consecutiveFailures + 1 :
+        !analysisError && metrics?.locked ? 0 : previousStats.consecutiveFailures,
       lastRecoveryMs: recoveryMs ?? previousStats.lastRecoveryMs,
-      currentOutageMs: failed && outageStartedAt !== null ? Math.max(0, now - outageStartedAt) : 0,
+      currentOutageMs: outageStartedAt !== null ? Math.max(0, now - outageStartedAt) : 0,
     };
     this.emit({
       synchronization: {
