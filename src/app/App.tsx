@@ -12,6 +12,7 @@ import {
   SegmentedControl,
   SimpleGrid,
   Stack,
+  Table,
   Text,
 } from '@mantine/core';
 import { Receiver, initialState } from '../receiver/receiver.js';
@@ -103,7 +104,7 @@ function App() {
       value ? Array.from(value) : null;
     const payload = {
       format: 'web-isdb-t-viewer-diagnostics',
-      schemaVersion: 1,
+      schemaVersion: 2,
       capturedAt: new Date().toISOString(),
       application: {
         repository: 'nestaida4096/web-isdb-t-viewer',
@@ -134,6 +135,7 @@ function App() {
         playbackRecoveries: state.recoveries,
         decodeMs: state.decodeMs,
         pipeline: state.pipeline,
+        synchronization: state.synchronization,
         latency: state.latency,
         progress: state.progress,
         programInformation: state.programInformation,
@@ -216,6 +218,12 @@ function App() {
     ['Transport decode', format(metrics?.stageTimingsMs?.transportDecodeMs, ' ms', 0)],
     ['Worker total', format(metrics?.stageTimingsMs?.workerTotalMs, ' ms', 0)],
     ['CFO drift', format(metrics?.cfoDriftEstimateHz, ' Hz', 2)],
+    ['Sync windows', String(state.synchronization.stats.windows)],
+    ['Sync failures', String(state.synchronization.stats.failures)],
+    ['Sync recoveries', String(state.synchronization.stats.recoveries)],
+    ['Consecutive sync failures', String(state.synchronization.stats.consecutiveFailures)],
+    ['Last sync recovery', format(state.synchronization.stats.lastRecoveryMs != null ? state.synchronization.stats.lastRecoveryMs / 1000 : null, ' s', 2)],
+    ['Current sync outage', format(state.synchronization.stats.currentOutageMs / 1000, ' s', 2)],
     [
       'Viterbi passes',
       transport
@@ -389,6 +397,48 @@ function App() {
                     </Text>
                   </Box>
                 </SimpleGrid>
+              </Paper>
+              <Paper withBorder p="md">
+                <Group justify="space-between" align="center" mb="xs">
+                  <Text size="sm" fw={600}>同期状態の時系列</Text>
+                  <Text size="xs" c="dimmed">{state.synchronization.history.length} / 120 windows</Text>
+                </Group>
+                {state.synchronization.history.length ? (
+                  <Table.ScrollContainer minWidth={700}>
+                    <Table striped highlightOnHover withTableBorder withColumnBorders fz="xs">
+                      <Table.Thead>
+                        <Table.Tr>
+                          <Table.Th>時刻</Table.Th>
+                          <Table.Th>CP</Table.Th>
+                          <Table.Th>CFO</Table.Th>
+                          <Table.Th>CFO drift</Table.Th>
+                          <Table.Th>Pilot</Table.Th>
+                          <Table.Th>状態</Table.Th>
+                          <Table.Th>回復時間</Table.Th>
+                        </Table.Tr>
+                      </Table.Thead>
+                      <Table.Tbody>
+                        {[...state.synchronization.history].reverse().slice(0, 20).map((sample) => (
+                          <Table.Tr key={sample.sequence}>
+                            <Table.Td>{new Date(sample.timestamp).toLocaleTimeString()}</Table.Td>
+                            <Table.Td>{format(sample.cpCorrelation, '', 3)}</Table.Td>
+                            <Table.Td>{format(sample.totalCfoHz, ' Hz', 1)}</Table.Td>
+                            <Table.Td>{format(sample.cfoDriftEstimateHz, ' Hz', 2)}</Table.Td>
+                            <Table.Td>{format(sample.pilotCoherence, '', 3)}</Table.Td>
+                            <Table.Td>
+                              <Text size="xs" c={sample.locked ? 'teal' : 'red'}>
+                                {sample.locked ? 'LOCKED' : sample.failureReason ?? 'FAILED'}
+                              </Text>
+                            </Table.Td>
+                            <Table.Td>{format(sample.recoveryMs != null ? sample.recoveryMs / 1000 : null, ' s', 2)}</Table.Td>
+                          </Table.Tr>
+                        ))}
+                      </Table.Tbody>
+                    </Table>
+                  </Table.ScrollContainer>
+                ) : (
+                  <Text size="xs" c="dimmed">受信開始後、同期解析結果がここに記録されます。</Text>
+                )}
               </Paper>
             </Stack>
           </Grid.Col>
