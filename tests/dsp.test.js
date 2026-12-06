@@ -26,8 +26,8 @@ function random() {
   seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
   return seed / 2 ** 32;
 }
-function synthetic(g = 128) {
-  const symbols = 160,
+function synthetic(g = 128, driftHzPerSecond = 0, symbolCount = 160) {
+  const symbols = symbolCount,
     n = 1024,
     lead = 73,
     r = new Float64Array(lead + symbols * (n + g)),
@@ -66,8 +66,10 @@ function synthetic(g = 128) {
   }
   const cfo = (7 * ANALYSIS_RATE) / 1024 + 123;
   for (let i = 0; i < r.length; i++) {
-    const c = Math.cos((2 * Math.PI * cfo * i) / ANALYSIS_RATE),
-      s = Math.sin((2 * Math.PI * cfo * i) / ANALYSIS_RATE),
+    const elapsed = i / ANALYSIS_RATE,
+      phase = (2 * Math.PI * (cfo * i / ANALYSIS_RATE + 0.5 * driftHzPerSecond * elapsed ** 2)),
+      c = Math.cos(phase),
+      s = Math.sin(phase),
       a = r[i],
       b = q[i];
     r[i] = a * c - b * s + (random() - 0.5) * 0.0006;
@@ -84,6 +86,15 @@ test('recovers guard interval, CFO and QPSK through multipath', () => {
   assert.equal(e.metrics.integerCfoBins, 7);
   assert.ok(e.metrics.evmPercent < 10);
 });
+test('tracks gradual fractional carrier drift across OFDM symbols', () => {
+  const [r, q] = synthetic(128, 180, 1400),
+    s = synchronize(r, q),
+    e = equalize(s.spectra);
+  assert.equal(s.metrics.guard, 128);
+  assert.ok(s.metrics.cfoTrackingDeviationHz > 5);
+  assert.ok(e.metrics.evmPercent < 12);
+});
+
 test('noise does not claim synchronization and DC does not invent QPSK', () => {
   const r = Float64Array.from({ length: 180000 }, () => random() - 0.5),
     q = Float64Array.from(r, () => random() - 0.5);
