@@ -54,7 +54,7 @@ export class Receiver {
     this.programInformation = new ProgramInformation();
     this.epoch = 0;
   }
-  recordSynchronization(metrics, failureReason = null, now = performance.now()) {
+  recordSynchronization(metrics, failureReason = null, now = performance.now(), timestamp = Date.now()) {
     const previous = this.state.synchronization;
     const previousStats = previous.stats;
     const failed = Boolean(failureReason) || !metrics?.locked;
@@ -78,7 +78,7 @@ export class Receiver {
         'Synchronization quality below lock criteria');
     const sample = {
       sequence: previousStats.windows + 1,
-      timestamp: new Date().toISOString(),
+      timestamp: new Date(timestamp).toISOString(),
       elapsedMs: Math.max(0, now - (this.syncSessionStartedAt ?? now)),
       cpCorrelation: metrics?.cpCorrelation ?? null,
       totalCfoHz: metrics?.totalCfoHz ?? null,
@@ -344,7 +344,7 @@ export class Receiver {
           const captureOverruns = this.state.pipeline.captureOverruns + (this.pending ? 1 : 0);
           if (this.pending) this.emit({ dropped: this.state.dropped + 1 });
           const overlap = bytes.slice(stride * block * 2);
-          this.pending = { bytes, options, capturedAt, enqueuedAt: now, captureIntervalMs };
+          this.pending = { bytes, options, capturedAt, capturedAtWall: Date.now(), enqueuedAt: now, captureIntervalMs };
           this.emit({
             pipeline: {
               ...this.state.pipeline,
@@ -383,7 +383,7 @@ export class Receiver {
           const result = await this.analyze(capture.bytes, capture.options);
           analysisCompleted = true;
           if (epoch !== this.epoch) return;
-          this.recordSynchronization(result.metrics);
+          this.recordSynchronization(result.metrics, null, capture.enqueuedAt, capture.capturedAtWall);
           const decodeElapsedMs = performance.now() - decodeStarted;
           const budgetMs = capture.captureIntervalMs || (187 * 32768 / capture.options.sampleRate) * 1000;
           const transportBytes = result.transport?.bytes?.length ?? 0;
@@ -426,7 +426,7 @@ export class Receiver {
         } catch (error) {
           if (epoch === this.epoch) {
             if (!analysisCompleted)
-              this.recordSynchronization(null, error.message || 'DSP analysis failed');
+              this.recordSynchronization(null, error.message || 'DSP analysis failed', capture.enqueuedAt, capture.capturedAtWall);
             this.emit({ error: error.message, status: 'Searching' });
           }
         }
