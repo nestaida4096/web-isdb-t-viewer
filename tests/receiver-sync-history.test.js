@@ -45,7 +45,7 @@ test('records synchronization metrics and counts a failure-to-lock recovery', ()
   assert.equal(stats.currentOutageMs, 0);
 });
 
-test('records analysis errors as failures without inventing signal metrics', () => {
+test('records analysis errors separately without inventing signal metrics', () => {
   const receiver = new Receiver(() => {});
   receiver.recordSynchronization(null, 'Not enough samples for OFDM analysis', 500);
 
