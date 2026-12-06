@@ -5,6 +5,14 @@ const CONTROL = new Set(
   [2693, 2723, 2878, 2941, 2599, 2681, 2798, 2801, 2818, 2836, 2969, 2999].map((k) => k - 2592),
 );
 const RATE = [1 / 2, 2 / 3, 3 / 4, 5 / 6, 7 / 8];
+const DATA_POSITIONS = Array.from({ length: 4 }, (_, phase) => {
+  const positions = [];
+  for (let k = 0; k < 432; k++)
+    if (k % 12 !== 3 * phase && !CONTROL.has(k)) positions.push(k);
+  if (positions.length !== 384) throw new Error('ISDB-T data carrier count mismatch');
+  return Uint16Array.from(FREQUENCY_PERM, (index) => positions[index]);
+});
+
 function field(bits, start, n) {
   let v = 0;
   for (let i = 0; i < n; i++) v = (v << 1) | bits[start + i];
@@ -54,12 +62,9 @@ export function deinterleave(carriers, firstSpPhase, depth) {
   const symbols = carriers.length / 864,
     frequency = new Float32Array(symbols * 384 * 2);
   for (let j = 0; j < symbols; j++) {
-    const positions = [];
-    for (let k = 0; k < 432; k++)
-      if (k % 12 !== 3 * ((firstSpPhase + j) % 4) && !CONTROL.has(k)) positions.push(k);
-    if (positions.length !== 384) throw new Error('ISDB-T data carrier count mismatch');
+    const positions = DATA_POSITIONS[(firstSpPhase + j) % 4];
     for (let k = 0; k < 384; k++) {
-      const input = 2 * (j * 432 + positions[FREQUENCY_PERM[k]]),
+      const input = 2 * (j * 432 + positions[k]),
         output = 2 * (j * 384 + k);
       frequency[output] = carriers[input];
       frequency[output + 1] = carriers[input + 1];
