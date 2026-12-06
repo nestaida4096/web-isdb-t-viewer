@@ -449,6 +449,7 @@ export function analyzeIQ(
     clippedPercent: (100 * clipped) / bytes.length,
     ...sync.metrics,
     ...eq.metrics,
+    stageTimingsMs,
   };
   metrics.totalCfoHz =
     metrics.fractionalCfoHz + (metrics.integerCfoBins * ANALYSIS_RATE) / FFT_SIZE;
