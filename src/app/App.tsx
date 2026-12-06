@@ -9,6 +9,7 @@ import {
   Paper,
   Progress,
   Select,
+  SegmentedControl,
   SimpleGrid,
   Stack,
   Text,
@@ -45,6 +46,7 @@ function preference(key: string, fallback: string, choices: { value: string }[])
 }
 function App() {
   const [state, setState] = useState(initialState);
+  const [iqStage, setIqStage] = useState<'input' | 'fft' | 'equalized'>('equalized');
   const [receiver] = useState(() => new Receiver(setState));
   const [channel, setChannel] = useState(() => preference('isdb-channel', '27', channelOptions));
   const [gain, setGain] = useState(() => preference('isdb-gain', '20.7', gainOptions));
@@ -282,12 +284,23 @@ function App() {
                 withBorder
                 style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
               >
-                <Group justify="space-between" p="sm">
+                <Stack gap="xs" p="sm">
                   <Text size="xs" c="dimmed">
-                    I / Q
+                    IQ diagnostic stage
                   </Text>
-                </Group>
-                <SignalPlot result={state.result} />
+                  <SegmentedControl
+                    size="xs"
+                    fullWidth
+                    value={iqStage}
+                    onChange={(value) => setIqStage(value as 'input' | 'fft' | 'equalized')}
+                    data={[
+                      { label: 'Raw IQ', value: 'input' },
+                      { label: 'FFT', value: 'fft' },
+                      { label: 'Equalized', value: 'equalized' },
+                    ]}
+                  />
+                </Stack>
+                <SignalPlot result={state.result} iqStage={iqStage} />
               </Paper>
               <Paper
                 withBorder
