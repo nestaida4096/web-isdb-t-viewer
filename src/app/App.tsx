@@ -71,10 +71,7 @@ function App() {
       playbackBufferedAheadSec: number | null;
       playbackReadyState: number;
       playbackWaitingEvents: number;
-    }) => setState((previous) => ({
-      ...previous,
-      pipeline: { ...previous.pipeline, ...metrics },
-    })),
+    }) => receiver.reportPlaybackMetrics(metrics),
     [],
   );
   useEffect(() => {
