@@ -112,7 +112,7 @@ export class Receiver {
       });
     return this.stopping;
   }
-  analyze(bytes, options, monitor = false) {
+  analyze(bytes, options) {
     return new Promise((resolve, reject) => {
       const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
       const finish = () => {
@@ -133,7 +133,7 @@ export class Receiver {
       this.jobs.add(job);
       worker.onmessage = ({ data }) => {
         if (data.stage) {
-          if (!monitor) this.emit({ status: data.stage });
+          this.emit({ status: data.stage });
           return;
         }
         finish();
