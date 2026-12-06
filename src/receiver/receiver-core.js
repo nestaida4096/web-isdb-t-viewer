@@ -190,7 +190,7 @@ export class Receiver {
           requestedTunerRfHz: requestedTunerFrequency,
           pllDerivedRfHz: tuned,
           requestedSampleRateHz: SAMPLE_RATE,
-          actualSampleRateHz: sampleRate,
+          calculatedSampleRateHz: sampleRate,
         },
       };
       this.emit({ busy: false, status: 'Receiving' });
