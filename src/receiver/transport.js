@@ -10,7 +10,7 @@ const DATA_POSITIONS = Array.from({ length: 4 }, (_, phase) => {
   for (let k = 0; k < 432; k++)
     if (k % 12 !== 3 * phase && !CONTROL.has(k)) positions.push(k);
   if (positions.length !== 384) throw new Error('ISDB-T data carrier count mismatch');
-  return Uint16Array.from(FREQUENCY_PERM, (index) => positions[index]);
+  return Uint16Array.from(positions);
 });
 
 function field(bits, start, n) {
@@ -64,7 +64,7 @@ export function deinterleave(carriers, firstSpPhase, depth) {
   for (let j = 0; j < symbols; j++) {
     const positions = DATA_POSITIONS[(firstSpPhase + j) % 4];
     for (let k = 0; k < 384; k++) {
-      const input = 2 * (j * 432 + positions[k]),
+      const input = 2 * (j * 432 + positions[FREQUENCY_PERM[k]]),
         output = 2 * (j * 384 + k);
       frequency[output] = carriers[input];
       frequency[output + 1] = carriers[input + 1];
