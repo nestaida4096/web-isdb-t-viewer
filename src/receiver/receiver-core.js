@@ -182,8 +182,11 @@ export class Receiver {
       if (epoch !== this.epoch) return;
       const options = { sampleRate, offset: tuned - station.center, decode: true };
       this.emit({ busy: false, status: 'Receiving' });
+      // Four-second windows retain a one-second overlap for transport joining.
+      // The remaining ~3.8 seconds still exceed the maximum time-interleaver
+      // acquisition transient while reducing repeated DSP/FEC work by one third.
       const block = 32768,
-        count = 375,
+        count = 250,
         stride = 187;
       let bytes = new Uint8Array(count * block * 2),
         index = 0,
