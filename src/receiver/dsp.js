@@ -356,15 +356,14 @@ export function equalize(spectra, retainCarriers = false) {
         carriers[2 * (j * 432 + k)] = (vr * Math.cos(ph) + vi * Math.sin(ph)) / amp;
         carriers[2 * (j * 432 + k) + 1] = (vi * Math.cos(ph) - vr * Math.sin(ph)) / amp;
       }
-      if (
-        k <= start ||
-        k >= start + 12 * (amplitude.length - 1) ||
-        (k - start) % 12 === 0 ||
-        CONTROL.has(k + 2592)
-      )
-        continue;
-      const p = Math.floor((k - start) / 12),
-        f = ((k - start) % 12) / 12;
+      // Include edge data carriers: use the nearest SP pair for linear
+      // extrapolation outside the first/last pilot, matching retained carriers.
+      if ((k - start) % 12 === 0 || CONTROL.has(k + 2592)) continue;
+      const p = Math.max(
+          0,
+          Math.min(amplitude.length - 2, Math.floor((k - start) / 12)),
+        ),
+        f = (k - start) / 12 - p;
       const amp = amplitude[p] * (1 - f) + amplitude[p + 1] * f;
       if (amp <= threshold || amp < 1e-15) continue;
       const phase = angle[p] * (1 - f) + angle[p + 1] * f,
