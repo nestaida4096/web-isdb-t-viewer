@@ -82,6 +82,9 @@ export interface ReceiverState {
       sequence: number;
       timestamp: string;
       elapsedMs: number;
+      captureIntervalMs: number | null;
+      captureOverruns: number;
+      droppedWindows: number;
       cpCorrelation: number | null;
       totalCfoHz: number | null;
       cfoDriftEstimateHz: number | null;
