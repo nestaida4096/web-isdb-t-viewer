@@ -112,7 +112,11 @@ function App() {
   };
   const entries = [
     ['Decode time', format(state.decodeMs / 1000, ' s', 2)],
-    ['DSP: preprocessing', format(state.stageTimings?.preprocessMs, ' ms', 0)],
+    ['IQ conversion', format(state.stageTimings?.iqConversionMs, ' ms', 0)],
+    ['Spectrum', format(state.stageTimings?.spectrumMs, ' ms', 0)],
+    ['Frequency shift', format(state.stageTimings?.frequencyShiftMs, ' ms', 0)],
+    ['Resampling', format(state.stageTimings?.resampleMs, ' ms', 0)],
+    ['FFT total (overlap)', format(state.stageTimings?.fftMs, ' ms', 0)],
     ['DSP: OFDM sync', format(state.stageTimings?.ofdmSyncMs, ' ms', 0)],
     ['DSP: equalization', format(state.stageTimings?.equalizationMs, ' ms', 0)],
     ['TMCC decode', format(state.stageTimings?.tmccMs, ' ms', 0)],
