@@ -255,9 +255,10 @@ export class Receiver {
           const joined = this.joiner.push(result.transport.bytes);
           if (joined.discontinuity) {
             this.programInformation.resetFragments();
-            this.log('Transport discontinuity: reacquiring playback');
-            this.state.stream.close();
-            this.emit({ stream: new LiveTransport() });
+            // A transport gap does not invalidate the MSE pipeline. Keep the
+            // current player alive so it can resume on subsequent valid TS
+            // packets instead of rebuilding its startup buffer on every gap.
+            this.log('Transport discontinuity: continuing playback with recovered packets');
           }
           const playable = this.association.push(joined.bytes);
           this.emit({
