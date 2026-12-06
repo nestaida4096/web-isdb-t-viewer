@@ -12,7 +12,9 @@ for (let k = 0; k < 3024; k++) {
   reg = (reg >>> 1) | ((((reg >>> 2) ^ reg) & 1) << 10);
 }
 
+let fftElapsedMs = 0;
 export function fft(re, im) {
+  const started = performance.now();
   const n = re.length;
   if (n !== im.length || n < 2 || n & (n - 1)) throw new Error('FFT size must be a power of two');
   for (let i = 1, j = 0; i < n; i++) {
@@ -45,6 +47,7 @@ export function fft(re, im) {
       }
     }
   }
+  fftElapsedMs += performance.now() - started;
 }
 
 export function frequencyShift(re, im, frequency, sampleRate, firstSample = 0) {
@@ -344,6 +347,9 @@ export function analyzeIQ(
     Math.abs(offset - TUNER_OFFSET) > 1000
   )
     throw new Error('IQ requires 2.048 MS/s and a +400 kHz tuner offset');
+  const stageTimings = {};
+  fftElapsedMs = 0;
+  let stageStarted = performance.now();
   progress('Spectrum and resampling');
   const skip = Math.round(sampleRate * 0.2),
     size = bytes.length / 2 - skip;
@@ -365,13 +371,27 @@ export function analyzeIQ(
     re[i] -= mr;
     im[i] -= mi;
   }
+  stageTimings.iqConversionMs = performance.now() - stageStarted;
+  stageStarted = performance.now();
   const psd = spectrum(re, im, sampleRate, offset);
+  stageTimings.spectrumMs = performance.now() - stageStarted;
+  stageStarted = performance.now();
   frequencyShift(re, im, offset, sampleRate);
+  stageTimings.frequencyShiftMs = performance.now() - stageStarted;
+  stageStarted = performance.now();
   const [r, q] = resample(re, im, sampleRate);
+  stageTimings.resampleMs = performance.now() - stageStarted;
+  stageTimings.preprocessMs =
+    stageTimings.iqConversionMs + stageTimings.spectrumMs +
+    stageTimings.frequencyShiftMs + stageTimings.resampleMs;
+  stageStarted = performance.now();
   progress('OFDM synchronization');
   const sync = synchronize(r, q);
+  stageTimings.ofdmSyncMs = performance.now() - stageStarted;
+  stageStarted = performance.now();
   progress('Pilot search and equalization');
   const eq = equalize(sync.spectra, decode);
+  stageTimings.equalizationMs = performance.now() - stageStarted;
   const metrics = {
     mode: 3,
     sampleRate,
@@ -392,5 +412,6 @@ export function analyzeIQ(
     raw: eq.raw,
     points: eq.points,
     metrics,
+    stageTimings: { ...stageTimings, fftMs: fftElapsedMs },
   };
 }

@@ -112,6 +112,17 @@ function App() {
   };
   const entries = [
     ['Decode time', format(state.decodeMs / 1000, ' s', 2)],
+    ['IQ conversion', format(state.stageTimings?.iqConversionMs, ' ms', 0)],
+    ['Spectrum', format(state.stageTimings?.spectrumMs, ' ms', 0)],
+    ['Frequency shift', format(state.stageTimings?.frequencyShiftMs, ' ms', 0)],
+    ['Resampling', format(state.stageTimings?.resampleMs, ' ms', 0)],
+    ['FFT total (overlap)', format(state.stageTimings?.fftMs, ' ms', 0)],
+    ['DSP: OFDM sync', format(state.stageTimings?.ofdmSyncMs, ' ms', 0)],
+    ['DSP: equalization', format(state.stageTimings?.equalizationMs, ' ms', 0)],
+    ['TMCC decode', format(state.stageTimings?.tmccMs, ' ms', 0)],
+    ['Time deinterleave', format(state.stageTimings?.timeDeinterleaveMs, ' ms', 0)],
+    ['Viterbi + TS sync', format(state.stageTimings?.viterbiAndPacketSyncMs, ' ms', 0)],
+    ['Byte deinterleave + RS', format(state.stageTimings?.byteDeinterleaveAndRsMs, ' ms', 0)],
     ['Input interval', format(state.inputIntervalMs / 1000, ' s', 2)],
     ['Queue wait', format(state.queueWaitMs / 1000, ' s', 2)],
     ['Realtime factor (<1 = behind)', state.realtimeFactor > 0 ? format(state.realtimeFactor, '×', 2) : '—'],
