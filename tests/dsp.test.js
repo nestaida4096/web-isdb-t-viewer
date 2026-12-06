@@ -103,6 +103,7 @@ test('recovers guard interval, CFO and QPSK through multipath', () => {
   assert.equal(s.metrics.guard, 128);
   assert.ok(Math.abs(s.metrics.fractionalCfoHz - 123) < 3);
   assert.equal(e.metrics.integerCfoBins, 7);
+  assert.equal(e.metrics.dataPoints, s.spectra.length * 384);
   assert.ok(e.metrics.evmPercent < 10);
 });
 test('tracks gradual fractional carrier drift across OFDM symbols', () => {
