@@ -43,6 +43,9 @@ export class Receiver {
     this.programInformation = new ProgramInformation();
     this.epoch = 0;
   }
+  reportPlaybackMetrics(metrics) {
+    this.emit({ pipeline: { ...this.state.pipeline, ...metrics } });
+  }
   emit(patch) {
     const previousError = this.state.error;
     this.state = { ...this.state, ...patch };
