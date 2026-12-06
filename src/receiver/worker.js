@@ -4,8 +4,10 @@ self.onmessage = ({ data }) => {
   try {
     const progress = (stage) => self.postMessage({ stage });
     const result = analyzeIQ(new Uint8Array(data.buffer), data.options, progress);
-    if (data.options?.decode)
+    if (data.options?.decode) {
       result.transport = decodeTransport(result.carriers, result.metrics, progress);
+      result.stageTimings = { ...result.stageTimings, ...result.transport.stageTimings };
+    }
     delete result.carriers;
     const transfers = [
       result.spectrum.x.buffer,
