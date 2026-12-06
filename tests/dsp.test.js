@@ -163,7 +163,7 @@ test('reports requested and PLL-derived tuning separately from residual DSP CFO'
       requestedTunerRfHz: 503542857.142857,
       pllDerivedRfHz: 503542857.125,
       requestedSampleRateHz: 2048000,
-      actualSampleRateHz: 2047999.5,
+      calculatedSampleRateHz: 2047999.5,
     },
   });
   assert.equal(result.metrics.targetRfHz, 503142857.142857);
@@ -171,8 +171,8 @@ test('reports requested and PLL-derived tuning separately from residual DSP CFO'
   assert.equal(result.metrics.pllDerivedRfHz, 503542857.125);
   assert.ok(Math.abs(result.metrics.pllDerivedRfErrorHz + 0.017857) < 1e-5);
   assert.equal(result.metrics.requestedSampleRateHz, 2048000);
-  assert.equal(result.metrics.actualSampleRateHz, 2047999.5);
-  assert.equal(result.metrics.sampleRateErrorHz, -0.5);
+  assert.equal(result.metrics.calculatedSampleRateHz, 2047999.5);
+  assert.equal(result.metrics.sampleRateCalculationDeltaHz, -0.5);
   assert.equal(result.metrics.offset, 400000);
 });
 
