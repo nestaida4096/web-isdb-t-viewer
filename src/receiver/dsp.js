@@ -202,8 +202,12 @@ export function synchronize(re, im) {
     ),
     estimates = new Float64Array(symbolCount),
     weights = new Float64Array(symbolCount);
-  let trackingDeviation = 0,
-    maximumDeviation = 0;
+  let trackingDeviation = 0;
+  const edgeCount = Math.max(1, Math.floor(symbolCount / 10));
+  let firstWeighted = 0,
+    firstWeight = 0,
+    lastWeighted = 0,
+    lastWeight = 0;
   for (let j = 0; j < symbolCount; j++) {
     const at = best.timing + j * period,
       a = pr[at + best.guard] - pr[at],
@@ -215,8 +219,19 @@ export function synchronize(re, im) {
     estimate += Math.round((globalCfo - estimate) / spacing) * spacing;
     estimates[j] = estimate;
     weights[j] = coherence;
-    maximumDeviation = Math.max(maximumDeviation, Math.abs(estimate - globalCfo));
+    if (j < edgeCount) {
+      firstWeighted += estimate * coherence;
+      firstWeight += coherence;
+    }
+    if (j >= symbolCount - edgeCount) {
+      lastWeighted += estimate * coherence;
+      lastWeight += coherence;
+    }
   }
+  const firstCfo = firstWeight > 0.05 ? firstWeighted / firstWeight : globalCfo,
+    lastCfo = lastWeight > 0.05 ? lastWeighted / lastWeight : globalCfo,
+    cfoDriftEstimateHz = lastCfo - firstCfo,
+    trackCfo = Math.abs(cfoDriftEstimateHz) > 2;
   const spectra = [];
   for (let j = 0; j < symbolCount; j++) {
     // A short symmetric weighted average suppresses CP-estimator noise while
@@ -231,10 +246,7 @@ export function synchronize(re, im) {
     }
     const localCfo = totalWeight > 0.05 ? weighted / totalWeight : globalCfo,
       confidence = Math.min(1, Math.max(0, (weights[j] - 0.15) / 0.65)),
-      trackedCfo =
-        maximumDeviation > 2
-          ? globalCfo + (localCfo - globalCfo) * confidence
-          : globalCfo;
+      trackedCfo = trackCfo ? globalCfo + (localCfo - globalCfo) * confidence : globalCfo;
     trackingDeviation += Math.abs(trackedCfo - globalCfo);
     const start = fftStart + j * period;
     const r = re.slice(start, start + n),
@@ -252,6 +264,7 @@ export function synchronize(re, im) {
       guardRatio: `1/${n / best.guard}`,
       fractionalCfoHz: globalCfo,
       cfoTrackingDeviationHz: trackingDeviation / Math.max(1, symbolCount),
+      cfoDriftEstimateHz,
       guardCandidates: candidates,
     },
   };
