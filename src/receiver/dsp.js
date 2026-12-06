@@ -395,7 +395,7 @@ export function equalize(spectra, retainCarriers = false) {
 
 export function analyzeIQ(
   bytes,
-  { sampleRate = SAMPLE_RATE, offset = TUNER_OFFSET, decode = false } = {},
+  { sampleRate = SAMPLE_RATE, offset = TUNER_OFFSET, decode = false, tuning = null } = {},
   progress = () => {},
 ) {
   if (
@@ -458,6 +458,19 @@ export function analyzeIQ(
     mode: 3,
     sampleRate,
     offset,
+    targetRfHz: tuning?.targetRfHz ?? null,
+    requestedTunerRfHz: tuning?.requestedTunerRfHz ?? null,
+    pllDerivedRfHz: tuning?.pllDerivedRfHz ?? null,
+    pllDerivedRfErrorHz:
+      tuning?.pllDerivedRfHz != null && tuning?.requestedTunerRfHz != null
+        ? tuning.pllDerivedRfHz - tuning.requestedTunerRfHz
+        : null,
+    requestedSampleRateHz: tuning?.requestedSampleRateHz ?? null,
+    actualSampleRateHz: tuning?.actualSampleRateHz ?? sampleRate,
+    sampleRateErrorHz:
+      tuning?.actualSampleRateHz != null && tuning?.requestedSampleRateHz != null
+        ? tuning.actualSampleRateHz - tuning.requestedSampleRateHz
+        : null,
     symbols: sync.spectra.length,
     clippedPercent: (100 * clipped) / bytes.length,
     ...sync.metrics,
