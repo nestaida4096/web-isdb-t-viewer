@@ -196,7 +196,10 @@ export function synchronize(re, im) {
     spacing = ANALYSIS_RATE / n,
     period = n + best.guard,
     fftStart = best.timing + best.guard - 8,
-    symbolCount = Math.floor((re.length - fftStart - n) / period) + 1,
+    symbolCount = Math.min(
+      Math.floor((re.length - fftStart - n) / period) + 1,
+      Math.floor((size - best.timing - best.guard) / period) + 1,
+    ),
     estimates = new Float64Array(symbolCount),
     weights = new Float64Array(symbolCount);
   let trackingDeviation = 0;
