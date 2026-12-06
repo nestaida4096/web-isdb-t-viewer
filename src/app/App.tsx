@@ -220,6 +220,7 @@ function App() {
     ['CFO drift', format(metrics?.cfoDriftEstimateHz, ' Hz', 2)],
     ['Sync windows', String(state.synchronization.stats.windows)],
     ['Sync failures', String(state.synchronization.stats.failures)],
+    ['Sync failure rate', format(state.synchronization.stats.windows ? (100 * state.synchronization.stats.failures) / state.synchronization.stats.windows : null, '%', 1)],
     ['Sync recoveries', String(state.synchronization.stats.recoveries)],
     ['Consecutive sync failures', String(state.synchronization.stats.consecutiveFailures)],
     ['Last sync recovery', format(state.synchronization.stats.lastRecoveryMs != null ? state.synchronization.stats.lastRecoveryMs / 1000 : null, ' s', 2)],
