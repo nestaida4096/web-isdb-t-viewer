@@ -66,6 +66,17 @@ function App() {
     (stream: LiveTransport, message: string) => receiver.recoverPlayback(stream, message),
     [receiver],
   );
+  const reportPlaybackMetrics = useCallback(
+    (metrics: {
+      playbackBufferedAheadSec: number | null;
+      playbackReadyState: number;
+      playbackWaitingEvents: number;
+    }) => setState((previous) => ({
+      ...previous,
+      pipeline: { ...previous.pipeline, ...metrics },
+    })),
+    [],
+  );
   useEffect(() => {
     const instance = receiver;
     const unload = () => {
@@ -335,6 +346,7 @@ function App() {
                 stream={state.stream}
                 reportError={reportPlaybackError}
                 recoverPlayback={recoverPlayback}
+                onPlaybackMetrics={reportPlaybackMetrics}
               />
               <ProgramInformation information={state.programInformation} running={state.running} />
               <Paper withBorder p="md">
