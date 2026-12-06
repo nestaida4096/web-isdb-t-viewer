@@ -23,6 +23,7 @@ export const initialState = {
   inputIntervalMs: 0,
   queueWaitMs: 0,
   realtimeFactor: 0,
+  stageTimings: null,
 };
 export class Receiver {
   constructor(update) {
@@ -177,6 +178,7 @@ export class Receiver {
       inputIntervalMs: 0,
       queueWaitMs: 0,
       realtimeFactor: 0,
+      stageTimings: null,
       status: 'Tuning',
     });
     this.processing = false;
@@ -278,6 +280,7 @@ export class Receiver {
           const decodeMs = performance.now() - decodeStarted;
           this.emit({
             result,
+            stageTimings: result.stageTimings || null,
             decodeMs,
             realtimeFactor: capture.inputIntervalMs > 0 ? capture.inputIntervalMs / decodeMs : 0,
           });
