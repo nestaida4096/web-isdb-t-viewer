@@ -77,6 +77,28 @@ export interface ReceiverState {
   progress: number;
   recoveries: number;
   decodeMs: number;
+  synchronization: {
+    history: {
+      sequence: number;
+      timestamp: string;
+      elapsedMs: number;
+      cpCorrelation: number | null;
+      totalCfoHz: number | null;
+      cfoDriftEstimateHz: number | null;
+      pilotCoherence: number | null;
+      locked: boolean;
+      failureReason: string | null;
+      recoveryMs: number | null;
+    }[];
+    stats: {
+      windows: number;
+      failures: number;
+      recoveries: number;
+      consecutiveFailures: number;
+      lastRecoveryMs: number | null;
+      currentOutageMs: number;
+    };
+  };
   pipeline: {
     usbReadAvgMs: number;
     usbReadMaxMs: number;
