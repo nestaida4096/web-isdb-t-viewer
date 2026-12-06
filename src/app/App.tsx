@@ -47,6 +47,7 @@ function preference(key: string, fallback: string, choices: { value: string }[])
 function App() {
   const [state, setState] = useState(initialState);
   const [iqStage, setIqStage] = useState<'input' | 'fft' | 'equalized'>('equalized');
+  const [diagnosticCopyStatus, setDiagnosticCopyStatus] = useState('');
   const [receiver] = useState(() => new Receiver(setState));
   const [channel, setChannel] = useState(() => preference('isdb-channel', '27', channelOptions));
   const [gain, setGain] = useState(() => preference('isdb-gain', '20.7', gainOptions));
@@ -87,6 +88,84 @@ function App() {
   useEffect(() => {
     if (logs.current && followLogs.current) logs.current.scrollTop = logs.current.scrollHeight;
   }, [state.logs]);
+  const copyDiagnosticData = async () => {
+    const result = state.result;
+    const toArray = (value: Float32Array | undefined) =>
+      value ? Array.from(value) : null;
+    const payload = {
+      format: 'web-isdb-t-viewer-diagnostics',
+      schemaVersion: 1,
+      capturedAt: new Date().toISOString(),
+      application: {
+        repository: 'nestaida4096/web-isdb-t-viewer',
+        branch: 'perf/receiver-throughput-and-pilot-tracking',
+      },
+      environment: {
+        userAgent: navigator.userAgent,
+        platform: navigator.platform,
+        language: navigator.language,
+        hardwareConcurrency: navigator.hardwareConcurrency ?? null,
+        devicePixelRatio: window.devicePixelRatio,
+        screen: { width: window.screen.width, height: window.screen.height },
+        secureContext: window.isSecureContext,
+        webUsbAvailable: 'usb' in navigator,
+      },
+      configuration: {
+        physicalChannel: Number(channel),
+        gain: gain === 'auto' ? 'auto' : Number(gain),
+        selectedIqStage: iqStage,
+      },
+      receiver: {
+        status: state.status,
+        connected: state.connected,
+        busy: state.busy,
+        running: state.running,
+        error: state.error,
+        droppedWindows: state.dropped,
+        playbackRecoveries: state.recoveries,
+        decodeMs: state.decodeMs,
+        latency: state.latency,
+        progress: state.progress,
+        programInformation: state.programInformation,
+        logs: state.logs,
+      },
+      result: result
+        ? {
+            metrics: result.metrics,
+            transport: result.transport
+              ? {
+                  validPackets: result.transport.validPackets ?? null,
+                  failedPackets: result.transport.failedPackets ?? null,
+                  correctedBytes: result.transport.correctedBytes ?? null,
+                  tmccFrames: result.transport.tmccFrames,
+                  error: result.transport.error ?? null,
+                  parameters: result.transport.parameters ?? null,
+                  viterbiFullPasses: result.transport.viterbiFullPasses ?? null,
+                  viterbiProbePasses: result.transport.viterbiProbePasses ?? null,
+                  byteLength: result.transport.bytes?.length ?? null,
+                }
+              : null,
+            diagnostics: {
+              inputIQ: toArray(result.diagnostics?.inputIQ),
+              fftCarriers: toArray(result.raw),
+              equalizedConstellation: toArray(result.points),
+              spectrum: {
+                frequency: toArray(result.spectrum?.x),
+                powerDbfsPerHz: toArray(result.spectrum?.y),
+              },
+            },
+          }
+        : null,
+    };
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(payload));
+      setDiagnosticCopyStatus('診断データをコピーしました。JSONをこのチャットに貼り付けてください。');
+    } catch (error) {
+      setDiagnosticCopyStatus(
+        `コピーに失敗しました: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  };
   const actionDisabled = state.busy || state.running;
   const metrics = state.result?.metrics,
     transport = state.result?.transport;
@@ -299,6 +378,18 @@ function App() {
                       { label: 'Equalized', value: 'equalized' },
                     ]}
                   />
+                  <Button
+                    size="sm"
+                    variant="light"
+                    onClick={() => void copyDiagnosticData()}
+                  >
+                    診断データをコピー
+                  </Button>
+                  {diagnosticCopyStatus && (
+                    <Text size="xs" c={diagnosticCopyStatus.startsWith('コピーに失敗') ? 'red' : 'teal'}>
+                      {diagnosticCopyStatus}
+                    </Text>
+                  )}
                 </Stack>
                 <SignalPlot result={state.result} iqStage={iqStage} />
               </Paper>
