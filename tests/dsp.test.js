@@ -5,6 +5,7 @@ import {
   fft,
   synchronize,
   equalize,
+  qpskDecisionErrorPower,
   analyzeIQ,
   frequencyShift,
   resample,
@@ -78,6 +79,23 @@ function synthetic(g = 128, driftHzPerSecond = 0, symbolCount = 160) {
   }
   return [r, q];
 }
+test('QPSK EVM includes phase error, not only I/Q magnitude error', () => {
+  const ideal = Math.SQRT1_2;
+  for (const real of [-ideal, ideal])
+    for (const imag of [-ideal, ideal])
+      assert.ok(qpskDecisionErrorPower(real, imag) < 1e-12);
+
+  // A 45-degree rotation maps (+,+) to (0,+1). Its component magnitudes
+  // would look plausible to an absolute-value-only metric, but its complex
+  // distance from the nearest ideal QPSK point is substantial.
+  const rotatedReal = 0;
+  const rotatedImag = 1;
+  assert.ok(qpskDecisionErrorPower(rotatedReal, rotatedImag) > 0.5);
+
+  // Small additive error around an ideal symbol produces a small EVM term.
+  assert.ok(qpskDecisionErrorPower(ideal + 0.01, ideal - 0.01) < 0.001);
+});
+
 test('recovers guard interval, CFO and QPSK through multipath', () => {
   const [r, q] = synthetic(),
     s = synchronize(r, q),
