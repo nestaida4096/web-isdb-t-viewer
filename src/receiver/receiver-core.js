@@ -177,10 +177,22 @@ export class Receiver {
     try {
       await device.setGain(gain);
       const sampleRate = await device.setSampleRate(SAMPLE_RATE);
-      const tuned = await device.setCenterFrequency(station.center + TUNER_OFFSET);
+      const requestedTunerFrequency = station.center + TUNER_OFFSET;
+      const tuned = await device.setCenterFrequency(requestedTunerFrequency);
       await device.resetBuffer();
       if (epoch !== this.epoch) return;
-      const options = { sampleRate, offset: tuned - station.center, decode: true };
+      const options = {
+        sampleRate,
+        offset: tuned - station.center,
+        decode: true,
+        tuning: {
+          targetRfHz: station.center,
+          requestedTunerRfHz: requestedTunerFrequency,
+          pllDerivedRfHz: tuned,
+          requestedSampleRateHz: SAMPLE_RATE,
+          actualSampleRateHz: sampleRate,
+        },
+      };
       this.emit({ busy: false, status: 'Receiving' });
       // Four-second windows retain a one-second overlap for transport joining.
       // The remaining ~3.8 seconds still exceed the maximum time-interleaver
