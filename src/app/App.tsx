@@ -7,6 +7,7 @@ import {
   Grid,
   Group,
   Paper,
+  Progress,
   Select,
   SimpleGrid,
   Stack,
@@ -14,6 +15,7 @@ import {
 } from '@mantine/core';
 import { Receiver, initialState } from '../receiver/receiver.js';
 import { channels } from '../receiver/channels.js';
+import { calculateReceptionQuality } from '../receiver/reception-quality.js';
 import { SignalPlot } from '../components/SignalPlot';
 import { ProgramInformation } from '../components/ProgramInformation';
 import { VideoPlayer } from '../components/VideoPlayer';
@@ -86,6 +88,11 @@ function App() {
   const actionDisabled = state.busy || state.running;
   const metrics = state.result?.metrics,
     transport = state.result?.transport;
+  const receptionQuality = calculateReceptionQuality(metrics, transport);
+  const qualityColor =
+    receptionQuality === null ? 'gray' :
+    receptionQuality.score < 40 ? 'red' :
+    receptionQuality.score < 70 ? 'yellow' : 'green';
   const queueReception = (restart: boolean) => {
     receptionRequested.current = true;
     const version = ++configurationVersion.current;
@@ -182,6 +189,39 @@ function App() {
         <Grid gutter="md">
           <Grid.Col span={{ base: 12, md: 8 }}>
             <Stack gap="md">
+              <Paper withBorder p="md">
+                <Group justify="space-between" align="center" mb="xs">
+                  <Box>
+                    <Text size="xs" c="dimmed">RECEPTION QUALITY</Text>
+                    <Text size="sm" fw={600}>受信品質</Text>
+                  </Box>
+                  <Text size="xs" c={qualityColor} fw={600}>
+                    {receptionQuality?.label ?? '測定中'}
+                  </Text>
+                </Group>
+                <Group align="baseline" gap={4}>
+                  <Text
+                    size="3rem"
+                    fw={700}
+                    c={qualityColor}
+                    ff="monospace"
+                    style={{ fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}
+                  >
+                    {receptionQuality?.score ?? '—'}
+                  </Text>
+                  <Text size="sm" c="dimmed">/ 100</Text>
+                </Group>
+                <Progress
+                  value={receptionQuality?.score ?? 0}
+                  color={qualityColor}
+                  size="md"
+                  radius="xs"
+                  mt="sm"
+                />
+                <Text size="xs" c="dimmed" mt="xs">
+                  OFDM同期・パイロット品質・EVM・TSパケット成功率から算出した相対指標です。電界強度(dBm)ではありません。
+                </Text>
+              </Paper>
               <VideoPlayer
                 stream={state.stream}
                 reportError={reportPlaybackError}
