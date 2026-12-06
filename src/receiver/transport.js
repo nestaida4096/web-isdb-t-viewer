@@ -223,6 +223,7 @@ export function decodeTransport(carriers, metrics, progress = () => {}) {
   } else {
     // A weak or noisy prefix is not sufficient to choose a phase. Preserve
     // the exhaustive full-capture search as the correctness fallback.
+    best = { score: 0 };
     for (let phase = 0; phase < puncturePhases; phase++) {
       progress(`Viterbi full search ${phase + 1}/${puncturePhases}`);
       const bits = viterbi(soft, frame.rateIndex, phase),
