@@ -112,7 +112,7 @@ export class Receiver {
       });
     return this.stopping;
   }
-  analyze(bytes, options, monitor = false) {
+  analyze(bytes, options) {
     return new Promise((resolve, reject) => {
       const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
       const finish = () => {
@@ -133,7 +133,7 @@ export class Receiver {
       this.jobs.add(job);
       worker.onmessage = ({ data }) => {
         if (data.stage) {
-          if (!monitor) this.emit({ status: data.stage });
+          this.emit({ status: data.stage });
           return;
         }
         finish();
@@ -174,7 +174,6 @@ export class Receiver {
       status: 'Tuning',
     });
     this.processing = false;
-    let monitoring = false;
     try {
       await device.setGain(gain);
       const sampleRate = await device.setSampleRate(SAMPLE_RATE);
@@ -214,21 +213,11 @@ export class Receiver {
         reads.push(read());
         bytes.set(new Uint8Array(packet.data), index++ * block * 2);
         if (index % 16 === 0) this.emit({ progress: (index / count) * 100 });
-        if (index % 64 === 0 && !monitoring) {
-          monitoring = true;
-          const sample = bytes.slice((index - 32) * block * 2, index * block * 2);
-          void this.analyze(sample, { ...options, decode: false }, true)
-            .then((result) => {
-              if (epoch === this.epoch)
-                this.emit({ result: { ...result, transport: this.state.result?.transport } });
-            })
-            .catch((error) => {
-              if (epoch === this.epoch) this.log(error.message);
-            })
-            .finally(() => {
-              monitoring = false;
-            });
-        }
+        // Reception metrics are published by the full decode in drain().
+        // Avoid a second, overlapping DSP worker for periodic monitor samples:
+        // it competes for CPU with transport decoding and can make capture
+        // windows fall behind. The full decode already produces the same
+        // spectrum and OFDM metrics together with transport results.
         if (index === count) {
           if (this.pending) this.emit({ dropped: this.state.dropped + 1 });
           const overlap = bytes.slice(stride * block * 2);
