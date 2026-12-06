@@ -99,6 +99,7 @@ export class Receiver {
   stop(): Promise<void>;
   start(channel: number, gain: number | null): Promise<void>;
   emit(patch: Partial<ReceiverState>): void;
+  reportPlaybackMetrics(metrics: Partial<ReceiverState['pipeline']>): void;
   logError(message: string): void;
   recoverPlayback(stream: LiveTransport, message: string): void;
 }
