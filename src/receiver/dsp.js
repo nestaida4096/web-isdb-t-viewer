@@ -466,10 +466,10 @@ export function analyzeIQ(
         ? tuning.pllDerivedRfHz - tuning.requestedTunerRfHz
         : null,
     requestedSampleRateHz: tuning?.requestedSampleRateHz ?? null,
-    actualSampleRateHz: tuning?.actualSampleRateHz ?? sampleRate,
-    sampleRateErrorHz:
-      tuning?.actualSampleRateHz != null && tuning?.requestedSampleRateHz != null
-        ? tuning.actualSampleRateHz - tuning.requestedSampleRateHz
+    calculatedSampleRateHz: tuning?.calculatedSampleRateHz ?? sampleRate,
+    sampleRateCalculationDeltaHz:
+      tuning?.calculatedSampleRateHz != null && tuning?.requestedSampleRateHz != null
+        ? tuning.calculatedSampleRateHz - tuning.requestedSampleRateHz
         : null,
     symbols: sync.spectra.length,
     clippedPercent: (100 * clipped) / bytes.length,
