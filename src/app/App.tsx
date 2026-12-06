@@ -90,6 +90,7 @@ function App() {
   }, [state.logs]);
   const copyDiagnosticData = async () => {
     const result = state.result;
+    const transportBytes = result?.transport?.bytes;
     const toArray = (value: Float32Array | undefined) =>
       value ? Array.from(value) : null;
     const payload = {
@@ -142,12 +143,12 @@ function App() {
                   parameters: result.transport.parameters ?? null,
                   viterbiFullPasses: result.transport.viterbiFullPasses ?? null,
                   viterbiProbePasses: result.transport.viterbiProbePasses ?? null,
-                  byteLength: result.transport.bytes?.length ?? null,
-                  packetHeaderSamples: result.transport?.bytes
+                  byteLength: transportBytes?.length ?? null,
+                  packetHeaderSamples: transportBytes
                     ? Array.from(
-                        { length: Math.min(128, Math.floor(result.transport.bytes.length / 188)) },
+                        { length: Math.min(128, Math.floor(transportBytes.length / 188)) },
                         (_, index) =>
-                          Array.from(result.transport.bytes.subarray(index * 188, index * 188 + 4)),
+                          Array.from(transportBytes.subarray(index * 188, index * 188 + 4)),
                       )
                     : null,
                 }
