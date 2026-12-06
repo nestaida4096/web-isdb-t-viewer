@@ -108,6 +108,11 @@ test('noise does not claim synchronization and DC does not invent QPSK', () => {
   assert.equal(dc.metrics.locked, false);
   assert.equal(dc.metrics.clearQpsk, false);
   assert.equal(dc.metrics.evmPercent, null);
+  assert.ok(dc.diagnostics.inputIQ.length > 0);
+  assert.ok(dc.diagnostics.inputIQ.length <= 8192);
+  assert.ok(dc.diagnostics.inputIQ.every(Number.isFinite));
+  // The diagnostic view is intentionally taken before DC removal.
+  assert.ok(dc.diagnostics.inputIQ.some((value) => value !== 0));
   for (const key of ['spectrumMs', 'resampleAndMixMs', 'synchronizationMs', 'equalizationMs'])
     assert.ok(Number.isFinite(dc.metrics.stageTimingsMs[key]));
 });
