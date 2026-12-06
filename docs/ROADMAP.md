@@ -122,6 +122,7 @@ Requirements:
 
 - Added a rolling history of up to 120 analyzed capture windows with capture-completion timestamps.
 - Each history sample records CP correlation, total residual CFO, CFO drift estimate, pilot coherence, lock state, and failure reason.
+- Each sample is timestamped at capture completion and includes the capture interval plus cumulative dropped-window and capture-overrun counters for correlation.
 - Added per-session counts for analyzed windows, synchronization failures, recovery events, consecutive failures, last recovery duration, and the outage duration at the latest sample.
 - Added a synchronization history table and summary counters to the UI.
 - Included synchronization history and counters in the copyable diagnostic bundle (schema version 2).
