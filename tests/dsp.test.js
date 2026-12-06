@@ -92,6 +92,7 @@ test('tracks gradual fractional carrier drift across OFDM symbols', () => {
     s = synchronize(r, q),
     e = equalize(s.spectra);
   assert.equal(s.metrics.guard, 128);
+  assert.ok(s.metrics.cfoDriftEstimateHz > 100);
   assert.ok(s.metrics.cfoTrackingDeviationHz > 5);
   assert.ok(e.metrics.evmPercent < 12);
 });
@@ -252,6 +253,7 @@ test('optimized synchronization preserves all guard choices, CFO and complex spe
     assert.equal(actual.metrics.guard, expected.guard);
     assert.ok(Math.abs(actual.metrics.cpCorrelation - expected.score) < 1e-6);
     assert.ok(Math.abs(actual.metrics.fractionalCfoHz - expected.cfo) < 1e-9);
+    assert.ok(Math.abs(actual.metrics.cfoDriftEstimateHz) < 2);
     assert.equal(actual.spectra.length, expected.spectra.length);
     for (let j = 0; j < actual.spectra.length; j++)
       for (let axis = 0; axis < 2; axis++)
