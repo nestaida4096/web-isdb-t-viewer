@@ -178,10 +178,19 @@ export function decodePackets(alignment, rateIndex) {
   return { bytes: ts, ...stats };
 }
 export function decodeTransport(carriers, metrics, progress = () => {}) {
+  const stageTimings = {};
+  let started = performance.now();
   const tmcc = decodeTMCC(carriers);
+  stageTimings.tmccMs = performance.now() - started;
   const frame = tmcc.frames[0];
   const info = { tmccFrames: tmcc.frames.length, parameters: frame || null };
-  if (!frame) return { ...info, bytes: new Uint8Array(), error: 'No parity-validated TMCC frame' };
+  if (!frame)
+    return {
+      ...info,
+      bytes: new Uint8Array(),
+      error: 'No parity-validated TMCC frame',
+      stageTimings,
+    };
   if (
     frame.modulation !== 1 ||
     frame.segments !== 1 ||
@@ -193,12 +202,15 @@ export function decodeTransport(carriers, metrics, progress = () => {}) {
       ...info,
       bytes: new Uint8Array(),
       error: 'Unsupported broadcast: requires partial-reception QPSK, one-segment layer A',
+      stageTimings,
     };
   progress(`Time deinterleaving I=${frame.interleave}`);
+  started = performance.now();
   const soft = deinterleave(carriers, metrics.firstSpPhase, frame.interleave);
+  stageTimings.timeDeinterleaveMs = performance.now() - started;
   let best = { score: 0 };
-  // Unknown puncture phase after removing the acquisition transient.
   const puncturePhases = [1, 4, 6, 10, 14][frame.rateIndex];
+  started = performance.now();
   for (let phase = 0; phase < puncturePhases; phase++) {
     progress(`Viterbi decoding ${phase + 1}/${puncturePhases}`);
     const bits = viterbi(soft, frame.rateIndex, phase),
@@ -206,10 +218,19 @@ export function decodeTransport(carriers, metrics, progress = () => {}) {
     if (alignment.score > best.score) best = { ...alignment, puncturePhase: phase };
     if (alignment.score > 0.85) break;
   }
+  stageTimings.viterbiAndPacketSyncMs = performance.now() - started;
   info.syncScore = best.score;
   info.puncturePhase = best.puncturePhase;
   if (best.score < 0.15)
-    return { ...info, bytes: new Uint8Array(), error: 'No transport packet synchronization' };
+    return {
+      ...info,
+      bytes: new Uint8Array(),
+      error: 'No transport packet synchronization',
+      stageTimings,
+    };
   progress('Byte deinterleaving and RS correction');
-  return { ...info, ...decodePackets(best, frame.rateIndex) };
+  started = performance.now();
+  const packets = decodePackets(best, frame.rateIndex);
+  stageTimings.byteDeinterleaveAndRsMs = performance.now() - started;
+  return { ...info, ...packets, stageTimings };
 }
