@@ -69,6 +69,7 @@ export class Receiver {
     } else if (!analysisError && metrics?.locked) {
       if (outageStartedAt !== null) {
         recoveryMs = Math.max(0, now - outageStartedAt);
+        outageStartedAt = null;
         this.syncOutageStartedAt = null;
       }
     }
