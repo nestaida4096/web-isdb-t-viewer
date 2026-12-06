@@ -13,7 +13,11 @@ const lockedMetrics = {
 test('records synchronization metrics and counts a failure-to-lock recovery', () => {
   const receiver = new Receiver(() => {});
   receiver.syncSessionStartedAt = 100;
-  receiver.recordSynchronization(lockedMetrics, null, 1100);
+  receiver.recordSynchronization(lockedMetrics, null, 1100, 1700000000000, {
+    captureIntervalMs: 3077,
+    captureOverruns: 2,
+    droppedWindows: 3,
+  });
   receiver.recordSynchronization(
     { ...lockedMetrics, locked: false, cpCorrelation: 0.42, pilotCoherence: 0.69 },
     null,
@@ -25,6 +29,10 @@ test('records synchronization metrics and counts a failure-to-lock recovery', ()
   assert.equal(history.length, 3);
   assert.equal(history[0].elapsedMs, 1000);
   assert.equal(history[0].cpCorrelation, 0.91);
+  assert.equal(history[0].captureIntervalMs, 3077);
+  assert.equal(history[0].captureOverruns, 2);
+  assert.equal(history[0].droppedWindows, 3);
+  assert.equal(history[0].timestamp, new Date(1700000000000).toISOString());
   assert.equal(history[1].locked, false);
   assert.match(history[1].failureReason, /CP correlation/);
   assert.equal(history[2].locked, true);
