@@ -405,11 +405,13 @@ function App() {
                   <Text size="xs" c="dimmed">{state.synchronization.history.length} / 120 windows</Text>
                 </Group>
                 {state.synchronization.history.length ? (
-                  <Table.ScrollContainer minWidth={700}>
+                  <Table.ScrollContainer minWidth={900}>
                     <Table striped highlightOnHover withTableBorder withColumnBorders fz="xs">
                       <Table.Thead>
                         <Table.Tr>
                           <Table.Th>時刻</Table.Th>
+                          <Table.Th>Capture ms</Table.Th>
+                          <Table.Th>Drop / overrun</Table.Th>
                           <Table.Th>CP</Table.Th>
                           <Table.Th>CFO</Table.Th>
                           <Table.Th>CFO drift</Table.Th>
@@ -422,6 +424,8 @@ function App() {
                         {[...state.synchronization.history].reverse().slice(0, 20).map((sample) => (
                           <Table.Tr key={sample.sequence}>
                             <Table.Td>{new Date(sample.timestamp).toLocaleTimeString()}</Table.Td>
+                            <Table.Td>{format(sample.captureIntervalMs, ' ms', 0)}</Table.Td>
+                            <Table.Td>{sample.droppedWindows} / {sample.captureOverruns}</Table.Td>
                             <Table.Td>{format(sample.cpCorrelation, '', 3)}</Table.Td>
                             <Table.Td>{format(sample.totalCfoHz, ' Hz', 1)}</Table.Td>
                             <Table.Td>{format(sample.cfoDriftEstimateHz, ' Hz', 2)}</Table.Td>
