@@ -21,8 +21,8 @@ export interface ReceptionResult {
     pllDerivedRfHz: number | null;
     pllDerivedRfErrorHz: number | null;
     requestedSampleRateHz: number | null;
-    actualSampleRateHz: number;
-    sampleRateErrorHz: number | null;
+    calculatedSampleRateHz: number;
+    sampleRateCalculationDeltaHz: number | null;
     offset: number;
     clippedPercent: number;
     symbols: number;
