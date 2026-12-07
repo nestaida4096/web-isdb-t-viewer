@@ -202,12 +202,17 @@ export function synchronize(re, im) {
     ),
     estimates = new Float64Array(symbolCount),
     weights = new Float64Array(symbolCount);
-  let trackingDeviation = 0;
+  let trackingDeviation = 0,
+    coherenceSum = 0,
+    minimumCoherence = 1,
+    lowConfidenceSymbols = 0;
   const edgeCount = Math.max(1, Math.floor(symbolCount / 10));
   let firstWeighted = 0,
     firstWeight = 0,
+    firstUnweighted = 0,
     lastWeighted = 0,
-    lastWeight = 0;
+    lastWeight = 0,
+    lastUnweighted = 0;
   for (let j = 0; j < symbolCount; j++) {
     const at = best.timing + j * period,
       a = pr[at + best.guard] - pr[at],
@@ -219,18 +224,26 @@ export function synchronize(re, im) {
     estimate += Math.round((globalCfo - estimate) / spacing) * spacing;
     estimates[j] = estimate;
     weights[j] = coherence;
+    coherenceSum += coherence;
+    minimumCoherence = Math.min(minimumCoherence, coherence);
+    if (coherence < 0.15) lowConfidenceSymbols++;
     if (j < edgeCount) {
       firstWeighted += estimate * coherence;
       firstWeight += coherence;
+      firstUnweighted += estimate;
     }
     if (j >= symbolCount - edgeCount) {
       lastWeighted += estimate * coherence;
       lastWeight += coherence;
+      lastUnweighted += estimate;
     }
   }
   const firstCfo = firstWeight > 0.05 ? firstWeighted / firstWeight : globalCfo,
     lastCfo = lastWeight > 0.05 ? lastWeighted / lastWeight : globalCfo,
     cfoDriftEstimateHz = lastCfo - firstCfo,
+    cfoDriftUnweightedHz =
+      lastUnweighted / edgeCount - firstUnweighted / edgeCount,
+    averageCpCoherence = coherenceSum / Math.max(1, symbolCount),
     trackCfo = Math.abs(cfoDriftEstimateHz) > 2;
   const spectra = [];
   for (let j = 0; j < symbolCount; j++) {
@@ -265,6 +278,14 @@ export function synchronize(re, im) {
       fractionalCfoHz: globalCfo,
       cfoTrackingDeviationHz: trackingDeviation / Math.max(1, symbolCount),
       cfoDriftEstimateHz,
+      cfoDriftUnweightedHz,
+      cfoFirstEdgeHz: firstCfo,
+      cfoLastEdgeHz: lastCfo,
+      cfoEdgeSymbols: edgeCount,
+      cpCoherenceAverage: averageCpCoherence,
+      cpCoherenceMinimum: minimumCoherence,
+      cpLowConfidenceSymbols: lowConfidenceSymbols,
+      cpLowConfidenceThreshold: 0.15,
       guardCandidates: candidates,
     },
   };
