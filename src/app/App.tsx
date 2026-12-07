@@ -222,6 +222,8 @@ function App() {
     ['CFO first / last edge', format(metrics?.cfoFirstEdgeHz, ' Hz', 2) + ' / ' + format(metrics?.cfoLastEdgeHz, ' Hz', 2)],
     ['CP coherence avg / min', format(metrics?.cpCoherenceAverage, ' / ', 3) + format(metrics?.cpCoherenceMinimum, '', 3)],
     ['CP low-confidence symbols', String(metrics?.cpLowConfidenceSymbols ?? 0) + ' / ' + String(metrics?.symbols ?? 0) + ' (< ' + String(metrics?.cpLowConfidenceThreshold ?? 0.15) + ')'],
+    ['CP edge coherence (first / last)', format(metrics?.cpFirstEdgeAverage, ' / ', 3) + format(metrics?.cpLastEdgeAverage, '', 3)],
+    ['CP edge low-confidence (first / last)', String(metrics?.cpFirstEdgeLowConfidenceSymbols ?? 0) + ' / ' + String(metrics?.cpLastEdgeLowConfidenceSymbols ?? 0) + ' of ' + String(metrics?.cfoEdgeSymbols ?? 0)],
     ['Sync windows', String(state.synchronization.stats.windows)],
     ['Sync failures', String(state.synchronization.stats.failures)],
     ['Analysis errors', String(state.synchronization.stats.analysisErrors)],
