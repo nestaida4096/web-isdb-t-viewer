@@ -40,6 +40,14 @@ export interface ReceptionResult {
     symbols: number;
     guardRatio: string;
     cfoDriftEstimateHz: number;
+    cfoDriftUnweightedHz: number;
+    cfoFirstEdgeHz: number;
+    cfoLastEdgeHz: number;
+    cfoEdgeSymbols: number;
+    cpCoherenceAverage: number;
+    cpCoherenceMinimum: number;
+    cpLowConfidenceSymbols: number;
+    cpLowConfidenceThreshold: number;
     stageTimingsMs: {
       spectrumMs: number;
       resampleAndMixMs: number;
