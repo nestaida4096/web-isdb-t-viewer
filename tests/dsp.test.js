@@ -102,6 +102,12 @@ test('recovers guard interval, CFO and QPSK through multipath', () => {
     e = equalize(s.spectra);
   assert.equal(s.metrics.guard, 128);
   assert.ok(Math.abs(s.metrics.fractionalCfoHz - 123) < 3);
+  assert.ok(Math.abs(s.metrics.cfoDriftEstimateHz - s.metrics.cfoDriftUnweightedHz) < 5);
+  assert.equal(s.metrics.cfoEdgeSymbols, Math.floor(s.spectra.length / 10));
+  assert.ok(s.metrics.cpCoherenceAverage >= 0 && s.metrics.cpCoherenceAverage <= 1);
+  assert.ok(s.metrics.cpCoherenceMinimum >= 0 && s.metrics.cpCoherenceMinimum <= 1);
+  assert.ok(s.metrics.cpLowConfidenceSymbols >= 0 && s.metrics.cpLowConfidenceSymbols <= s.spectra.length);
+  assert.equal(s.metrics.cpLowConfidenceThreshold, 0.15);
   assert.equal(e.metrics.integerCfoBins, 7);
   assert.equal(e.metrics.dataPoints, s.spectra.length * 384);
   assert.equal(e.metrics.pilotSearchSymbols, 100);
@@ -120,6 +126,11 @@ test('tracks gradual fractional carrier drift across OFDM symbols', () => {
   assert.equal(s.metrics.guard, 128);
   assert.ok(s.metrics.cfoDriftEstimateHz > 100);
   assert.ok(s.metrics.cfoTrackingDeviationHz > 5);
+  assert.ok(Number.isFinite(s.metrics.cfoDriftUnweightedHz));
+  assert.ok(Number.isFinite(s.metrics.cfoFirstEdgeHz));
+  assert.ok(Number.isFinite(s.metrics.cfoLastEdgeHz));
+  assert.ok(s.metrics.cpCoherenceAverage >= 0 && s.metrics.cpCoherenceAverage <= 1);
+  assert.ok(s.metrics.cpLowConfidenceSymbols >= 0 && s.metrics.cpLowConfidenceSymbols <= s.spectra.length);
   assert.equal(e.metrics.pilotSearchSymbols, 100);
   assert.equal(e.metrics.pilotValidationSymbols, s.spectra.length - 100);
   assert.ok(Number.isFinite(e.metrics.pilotCoherenceValidation));
