@@ -104,6 +104,13 @@ test('recovers guard interval, CFO and QPSK through multipath', () => {
   assert.ok(Math.abs(s.metrics.fractionalCfoHz - 123) < 3);
   assert.equal(e.metrics.integerCfoBins, 7);
   assert.equal(e.metrics.dataPoints, s.spectra.length * 384);
+  assert.equal(e.metrics.pilotSearchSymbols, 100);
+  assert.equal(e.metrics.pilotValidationSymbols, s.spectra.length - 100);
+  assert.equal(e.metrics.pilotCoherence, e.metrics.pilotCoherenceSearch);
+  assert.ok(e.metrics.pilotCoherenceValidation >= 0);
+  assert.ok(e.metrics.pilotCoherenceValidation <= 1);
+  assert.ok(e.metrics.pilotCoherenceAllSymbols >= 0);
+  assert.ok(e.metrics.pilotCoherenceAllSymbols <= 1);
   assert.ok(e.metrics.evmPercent < 10);
 });
 test('tracks gradual fractional carrier drift across OFDM symbols', () => {
@@ -113,6 +120,10 @@ test('tracks gradual fractional carrier drift across OFDM symbols', () => {
   assert.equal(s.metrics.guard, 128);
   assert.ok(s.metrics.cfoDriftEstimateHz > 100);
   assert.ok(s.metrics.cfoTrackingDeviationHz > 5);
+  assert.equal(e.metrics.pilotSearchSymbols, 100);
+  assert.equal(e.metrics.pilotValidationSymbols, s.spectra.length - 100);
+  assert.ok(Number.isFinite(e.metrics.pilotCoherenceValidation));
+  assert.ok(Number.isFinite(e.metrics.pilotCoherenceAllSymbols));
   assert.ok(e.metrics.evmPercent < 12);
 });
 
@@ -123,6 +134,9 @@ test('noise does not claim synchronization and DC does not invent QPSK', () => {
     e = equalize(s.spectra);
   assert.ok(s.metrics.cpCorrelation < 0.3);
   assert.ok(e.metrics.pilotCoherence < 0.5);
+  assert.equal(e.metrics.pilotValidationSymbols, 0);
+  assert.equal(e.metrics.pilotCoherenceValidation, null);
+  assert.equal(e.metrics.pilotCoherenceAllSymbols, e.metrics.pilotCoherenceSearch);
   const dc = analyzeIQ(new Uint8Array(2048000).fill(128));
   assert.equal(dc.metrics.locked, false);
   assert.equal(dc.metrics.clearQpsk, false);
