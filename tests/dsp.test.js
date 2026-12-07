@@ -116,6 +116,12 @@ test('recovers guard interval, CFO and QPSK through multipath', () => {
     s.metrics.cpFirstEdgeLowConfidenceSymbols + s.metrics.cpLastEdgeLowConfidenceSymbols,
     0,
   );
+  assert.equal(s.metrics.cfoFirstEdgeReliableSymbols, s.metrics.cfoEdgeSymbols);
+  assert.equal(s.metrics.cfoLastEdgeReliableSymbols, s.metrics.cfoEdgeSymbols);
+  assert.ok(Number.isFinite(s.metrics.cfoFirstEdgeReliableHz));
+  assert.ok(Number.isFinite(s.metrics.cfoLastEdgeReliableHz));
+  assert.ok(Math.abs(s.metrics.cfoFirstEdgeReliableHz - s.metrics.cfoFirstEdgeHz) < 1e-9);
+  assert.ok(Math.abs(s.metrics.cfoLastEdgeReliableHz - s.metrics.cfoLastEdgeHz) < 1e-9);
   assert.equal(e.metrics.integerCfoBins, 7);
   assert.equal(e.metrics.dataPoints, s.spectra.length * 384);
   assert.equal(e.metrics.pilotSearchSymbols, 100);
