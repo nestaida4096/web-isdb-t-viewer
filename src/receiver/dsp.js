@@ -280,6 +280,30 @@ export function qpskDecisionErrorPower(real, imag) {
   return (real - referenceReal) ** 2 + (imag - referenceImag) ** 2;
 }
 
+function pilotCoherenceScore(spectra, offset, phase, start, end) {
+  let score = 0,
+    count = 0;
+  for (let j = start; j < end; j++) {
+    const [r, q] = spectra[j];
+    let cr = 0,
+      ci = 0,
+      ea = 0,
+      eb = 0;
+    for (let k = 3 * ((phase + j) % 4); k + 12 < 432; k += 12) {
+      const a = bin(k, offset),
+        b = bin(k + 12, offset),
+        sign = pilots[k] * pilots[k + 12] > 0 ? 1 : -1;
+      cr += sign * (r[b] * r[a] + q[b] * q[a]);
+      ci += sign * (q[b] * r[a] - r[b] * q[a]);
+      ea += r[a] ** 2 + q[a] ** 2;
+      eb += r[b] ** 2 + q[b] ** 2;
+    }
+    score += Math.hypot(cr, ci) / Math.max(1e-15, Math.sqrt(ea * eb));
+    count++;
+  }
+  return count ? score / count : null;
+}
+
 export function equalize(spectra, retainCarriers = false) {
   let bestScore = -1,
     bestOffset = 0,
@@ -287,25 +311,7 @@ export function equalize(spectra, retainCarriers = false) {
   const searchSymbols = Math.min(100, spectra.length);
   for (let offset = -90; offset <= 90; offset++) {
     for (let phase = 0; phase < 4; phase++) {
-      let score = 0;
-      for (let j = 0; j < searchSymbols; j++) {
-        const [r, q] = spectra[j];
-        let cr = 0,
-          ci = 0,
-          ea = 0,
-          eb = 0;
-        for (let k = 3 * ((phase + j) % 4); k + 12 < 432; k += 12) {
-          const a = bin(k, offset),
-            b = bin(k + 12, offset),
-            sign = pilots[k] * pilots[k + 12] > 0 ? 1 : -1;
-          cr += sign * (r[b] * r[a] + q[b] * q[a]);
-          ci += sign * (q[b] * r[a] - r[b] * q[a]);
-          ea += r[a] ** 2 + q[a] ** 2;
-          eb += r[b] ** 2 + q[b] ** 2;
-        }
-        score += Math.hypot(cr, ci) / Math.max(1e-15, Math.sqrt(ea * eb));
-      }
-      score /= searchSymbols;
+      const score = pilotCoherenceScore(spectra, offset, phase, 0, searchSymbols);
       if (score > bestScore) {
         bestScore = score;
         bestOffset = offset;
@@ -313,6 +319,24 @@ export function equalize(spectra, retainCarriers = false) {
       }
     }
   }
+  // Keep the historical search score for lock decisions. These independent
+  // measurements evaluate the selected candidate on held-out symbols and on
+  // the complete capture, exposing any first-100-symbol search optimism.
+  const pilotValidationSymbols = spectra.length - searchSymbols,
+    pilotCoherenceValidation = pilotCoherenceScore(
+      spectra,
+      bestOffset,
+      bestPhase,
+      searchSymbols,
+      spectra.length,
+    ),
+    pilotCoherenceAllSymbols = pilotCoherenceScore(
+      spectra,
+      bestOffset,
+      bestPhase,
+      0,
+      spectra.length,
+    );
   const raw = [],
     points = [];
   const carriers = retainCarriers ? new Float32Array(spectra.length * 432 * 2) : null;
@@ -384,6 +408,11 @@ export function equalize(spectra, retainCarriers = false) {
     points: new Float32Array(points),
     metrics: {
       pilotCoherence: bestScore,
+      pilotCoherenceSearch: bestScore,
+      pilotCoherenceValidation,
+      pilotCoherenceAllSymbols,
+      pilotSearchSymbols: searchSymbols,
+      pilotValidationSymbols,
       integerCfoBins: bestOffset,
       firstSpPhase: bestPhase,
       evmPercent: evm === null ? null : 100 * evm,
