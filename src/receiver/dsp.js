@@ -205,7 +205,11 @@ export function synchronize(re, im) {
   let trackingDeviation = 0,
     coherenceSum = 0,
     minimumCoherence = 1,
-    lowConfidenceSymbols = 0;
+    lowConfidenceSymbols = 0,
+    firstEdgeCoherenceSum = 0,
+    lastEdgeCoherenceSum = 0,
+    firstEdgeLowConfidenceSymbols = 0,
+    lastEdgeLowConfidenceSymbols = 0;
   const edgeCount = Math.max(1, Math.floor(symbolCount / 10));
   let firstWeighted = 0,
     firstWeight = 0,
@@ -231,11 +235,15 @@ export function synchronize(re, im) {
       firstWeighted += estimate * coherence;
       firstWeight += coherence;
       firstUnweighted += estimate;
+      firstEdgeCoherenceSum += coherence;
+      if (coherence < 0.15) firstEdgeLowConfidenceSymbols++;
     }
     if (j >= symbolCount - edgeCount) {
       lastWeighted += estimate * coherence;
       lastWeight += coherence;
       lastUnweighted += estimate;
+      lastEdgeCoherenceSum += coherence;
+      if (coherence < 0.15) lastEdgeLowConfidenceSymbols++;
     }
   }
   const firstCfo = firstWeight > 0.05 ? firstWeighted / firstWeight : globalCfo,
@@ -286,6 +294,10 @@ export function synchronize(re, im) {
       cpCoherenceMinimum: minimumCoherence,
       cpLowConfidenceSymbols: lowConfidenceSymbols,
       cpLowConfidenceThreshold: 0.15,
+      cpFirstEdgeAverage: firstEdgeCoherenceSum / edgeCount,
+      cpLastEdgeAverage: lastEdgeCoherenceSum / edgeCount,
+      cpFirstEdgeLowConfidenceSymbols: firstEdgeLowConfidenceSymbols,
+      cpLastEdgeLowConfidenceSymbols: lastEdgeLowConfidenceSymbols,
       guardCandidates: candidates,
     },
   };
