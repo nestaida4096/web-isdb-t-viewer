@@ -134,9 +134,16 @@ test('noise does not claim synchronization and DC does not invent QPSK', () => {
     e = equalize(s.spectra);
   assert.ok(s.metrics.cpCorrelation < 0.3);
   assert.ok(e.metrics.pilotCoherence < 0.5);
-  assert.equal(e.metrics.pilotValidationSymbols, 0);
-  assert.equal(e.metrics.pilotCoherenceValidation, null);
-  assert.equal(e.metrics.pilotCoherenceAllSymbols, e.metrics.pilotCoherenceSearch);
+  assert.equal(e.metrics.pilotSearchSymbols, 100);
+  assert.equal(e.metrics.pilotValidationSymbols, s.spectra.length - 100);
+  assert.ok(Number.isFinite(e.metrics.pilotCoherenceValidation));
+  const [shortR, shortQ] = synthetic(128, 0, 48),
+    shortSync = synchronize(shortR, shortQ),
+    shortEq = equalize(shortSync.spectra);
+  assert.ok(shortSync.spectra.length <= 100);
+  assert.equal(shortEq.metrics.pilotValidationSymbols, 0);
+  assert.equal(shortEq.metrics.pilotCoherenceValidation, null);
+  assert.equal(shortEq.metrics.pilotCoherenceAllSymbols, shortEq.metrics.pilotCoherenceSearch);
   const dc = analyzeIQ(new Uint8Array(2048000).fill(128));
   assert.equal(dc.metrics.locked, false);
   assert.equal(dc.metrics.clearQpsk, false);
