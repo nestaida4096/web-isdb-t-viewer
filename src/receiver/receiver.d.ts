@@ -13,6 +13,11 @@ export interface ReceptionResult {
     clearQpsk: boolean;
     cpCorrelation: number;
     pilotCoherence: number;
+    pilotCoherenceSearch: number;
+    pilotCoherenceValidation: number | null;
+    pilotCoherenceAllSymbols: number;
+    pilotSearchSymbols: number;
+    pilotValidationSymbols: number;
     evmPercent: number | null;
     merDb: number | null;
     totalCfoHz: number;
