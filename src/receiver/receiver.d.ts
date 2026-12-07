@@ -48,6 +48,10 @@ export interface ReceptionResult {
     cpCoherenceMinimum: number;
     cpLowConfidenceSymbols: number;
     cpLowConfidenceThreshold: number;
+    cpFirstEdgeAverage: number;
+    cpLastEdgeAverage: number;
+    cpFirstEdgeLowConfidenceSymbols: number;
+    cpLastEdgeLowConfidenceSymbols: number;
     stageTimingsMs: {
       spectrumMs: number;
       resampleAndMixMs: number;
