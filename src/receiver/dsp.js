@@ -209,7 +209,13 @@ export function synchronize(re, im) {
     firstEdgeCoherenceSum = 0,
     lastEdgeCoherenceSum = 0,
     firstEdgeLowConfidenceSymbols = 0,
-    lastEdgeLowConfidenceSymbols = 0;
+    lastEdgeLowConfidenceSymbols = 0,
+    firstReliableWeighted = 0,
+    firstReliableWeight = 0,
+    lastReliableWeighted = 0,
+    lastReliableWeight = 0,
+    firstReliableSymbols = 0,
+    lastReliableSymbols = 0;
   const edgeCount = Math.max(1, Math.floor(symbolCount / 10));
   let firstWeighted = 0,
     firstWeight = 0,
@@ -237,6 +243,11 @@ export function synchronize(re, im) {
       firstUnweighted += estimate;
       firstEdgeCoherenceSum += coherence;
       if (coherence < 0.15) firstEdgeLowConfidenceSymbols++;
+      else {
+        firstReliableWeighted += estimate * coherence;
+        firstReliableWeight += coherence;
+        firstReliableSymbols++;
+      }
     }
     if (j >= symbolCount - edgeCount) {
       lastWeighted += estimate * coherence;
@@ -244,6 +255,11 @@ export function synchronize(re, im) {
       lastUnweighted += estimate;
       lastEdgeCoherenceSum += coherence;
       if (coherence < 0.15) lastEdgeLowConfidenceSymbols++;
+      else {
+        lastReliableWeighted += estimate * coherence;
+        lastReliableWeight += coherence;
+        lastReliableSymbols++;
+      }
     }
   }
   const firstCfo = firstWeight > 0.05 ? firstWeighted / firstWeight : globalCfo,
@@ -298,6 +314,10 @@ export function synchronize(re, im) {
       cpLastEdgeAverage: lastEdgeCoherenceSum / edgeCount,
       cpFirstEdgeLowConfidenceSymbols: firstEdgeLowConfidenceSymbols,
       cpLastEdgeLowConfidenceSymbols: lastEdgeLowConfidenceSymbols,
+      cfoFirstEdgeReliableHz: firstReliableWeight > 0 ? firstReliableWeighted / firstReliableWeight : null,
+      cfoLastEdgeReliableHz: lastReliableWeight > 0 ? lastReliableWeighted / lastReliableWeight : null,
+      cfoFirstEdgeReliableSymbols: firstReliableSymbols,
+      cfoLastEdgeReliableSymbols: lastReliableSymbols,
       guardCandidates: candidates,
     },
   };
