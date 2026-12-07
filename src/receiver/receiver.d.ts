@@ -52,6 +52,10 @@ export interface ReceptionResult {
     cpLastEdgeAverage: number;
     cpFirstEdgeLowConfidenceSymbols: number;
     cpLastEdgeLowConfidenceSymbols: number;
+    cfoFirstEdgeReliableHz: number | null;
+    cfoLastEdgeReliableHz: number | null;
+    cfoFirstEdgeReliableSymbols: number;
+    cfoLastEdgeReliableSymbols: number;
     stageTimingsMs: {
       spectrumMs: number;
       resampleAndMixMs: number;
