@@ -129,6 +129,8 @@ Requirements:
 - Added unit tests for lock loss/recovery accounting, analysis errors, history bounds, and initial-state isolation.
 - Pilot search still uses the first 100 symbols for candidate selection, preserving the existing lock-decision input. Added separate held-out validation coherence (remaining symbols) and fixed-candidate all-symbol coherence metrics to expose search optimism without changing synchronization decisions.
 - Added synthetic-test assertions for search/validation sample counts, finite bounded coherence values, and captures too short to have a held-out range.
+- Added CFO confidence diagnostics without changing the correction path: weighted and unweighted first/last-edge drift estimates, edge CFO values, average/minimum CP coherence, and the number of symbols below the existing 0.15 confidence threshold. The UI displays these side by side to show whether weak CP observations materially affect the drift estimate.
+- Added synthetic regression assertions that clean constant-CFO observations keep weighted and unweighted drift estimates close, and that drift captures expose finite CFO/coherence confidence metrics.
 - The first local verification run reported one test failure in post-recovery outage accounting and one lint error in the playback metrics callback dependency list; both issues have been corrected in follow-up commits.
 - The build passed in that run. The full test suite and lint must be rerun against the follow-up fixes; this stage is not complete until those checks pass and the time-series data is reviewed during real reception.
 
