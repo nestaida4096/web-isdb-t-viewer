@@ -18,6 +18,13 @@ export interface ReceptionResult {
     pilotCoherenceAllSymbols: number;
     pilotSearchSymbols: number;
     pilotValidationSymbols: number;
+    fractionalCfoHz: number;
+    cfoTrackingDeviationHz: number;
+    guard: number;
+    guardCandidates: Record<number, number>;
+    integerCfoBins: number;
+    firstSpPhase: number;
+    dataPoints: number;
     evmPercent: number | null;
     merDb: number | null;
     totalCfoHz: number;
