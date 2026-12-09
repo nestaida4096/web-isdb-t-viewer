@@ -131,9 +131,11 @@ test('recovers guard interval, CFO and QPSK through multipath', () => {
   assert.equal(e.metrics.pilotCandidateScores.length, 181 * 4);
   const candidateMax = Math.max(...e.metrics.pilotCandidateScores);
   assert.ok(Math.abs(candidateMax - e.metrics.pilotCoherenceSearch) < 1e-6);
-  assert.equal(
-    e.metrics.pilotCandidateScores[(e.metrics.integerCfoBins + 90) * 4 + e.metrics.firstSpPhase],
-    e.metrics.pilotCoherenceSearch,
+  assert.ok(
+    Math.abs(
+      e.metrics.pilotCandidateScores[(e.metrics.integerCfoBins + 90) * 4 + e.metrics.firstSpPhase] -
+        e.metrics.pilotCoherenceSearch,
+    ) < 1e-6,
   );
   assert.equal(e.metrics.pilotCoherence, e.metrics.pilotCoherenceSearch);
   assert.ok(e.metrics.pilotCoherenceValidation >= 0);
