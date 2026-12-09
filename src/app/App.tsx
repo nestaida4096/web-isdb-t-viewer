@@ -71,13 +71,17 @@ function numericDiagnosticEntries(value: unknown, prefix: string): [string, stri
         ? numericDiagnosticEntries(item, `${prefix}[${index}]`)
         : [],
     );
-    const numericItems = value.filter(
-      (item): item is number => typeof item === 'number' && Number.isFinite(item),
-    );
+    let minimum = Infinity, maximum = -Infinity, numericCount = 0;
+    for (const item of value) {
+      if (typeof item !== 'number' || !Number.isFinite(item)) continue;
+      minimum = Math.min(minimum, item);
+      maximum = Math.max(maximum, item);
+      numericCount++;
+    }
     return [
       [`${prefix}.length`, String(value.length)],
-      [`${prefix}.min`, numericItems.length ? String(Math.min(...numericItems)) : '—'],
-      [`${prefix}.max`, numericItems.length ? String(Math.max(...numericItems)) : '—'],
+      [`${prefix}.min`, numericCount ? String(minimum) : '—'],
+      [`${prefix}.max`, numericCount ? String(maximum) : '—'],
       ...objectItems,
     ];
   }
