@@ -1,4 +1,4 @@
-import type { ReceiverState } from './receiver.d.ts';
+import type { ReceiverState } from './receiver.js';
 
 export function serializeDiagnosticValue(value: unknown): unknown;
 export function buildDiagnosticPayload(options: {
