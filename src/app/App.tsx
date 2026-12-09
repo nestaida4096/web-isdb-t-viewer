@@ -22,6 +22,7 @@ import { SignalPlot } from '../components/SignalPlot';
 import { ProgramInformation } from '../components/ProgramInformation';
 import { VideoPlayer } from '../components/VideoPlayer';
 import type { LiveTransport } from '../media/live-transport.js';
+import { buildDiagnosticPayload } from '../receiver/diagnostics.js';
 
 const channelOptions = channels.map(({ channel, center }) => ({
   value: String(channel),
@@ -45,10 +46,33 @@ function preference(key: string, fallback: string, choices: { value: string }[])
     return fallback;
   }
 }
+function numericDiagnosticEntries(value: unknown, prefix: string): [string, string][] {
+  if (value === null) return [[prefix, 'null']];
+  if (typeof value === 'number') return [[prefix, Number.isFinite(value) ? String(value) : '非有限値']];
+  if (ArrayBuffer.isView(value)) {
+    const samples = Array.from(value as unknown as ArrayLike<number>);
+    if (!samples.length) return [[`${prefix}.length`, '0']];
+    const finite = samples.filter(Number.isFinite);
+    return [
+      [`${prefix}.length`, String(samples.length)],
+      [`${prefix}.min`, finite.length ? String(Math.min(...finite)) : '—'],
+      [`${prefix}.max`, finite.length ? String(Math.max(...finite)) : '—'],
+    ];
+  }
+  if (Array.isArray(value)) {
+    return [[`${prefix}.length`, String(value.length)]];
+  }
+  if (value && typeof value === 'object') {
+    return Object.entries(value).flatMap(([key, item]) =>
+      numericDiagnosticEntries(item, prefix ? `${prefix}.${key}` : key),
+    );
+  }
+  return [];
+}
 function App() {
   const [state, setState] = useState(initialState);
   const [iqStage, setIqStage] = useState<'input' | 'fft' | 'equalized'>('equalized');
-  const [diagnosticCopyStatus, setDiagnosticCopyStatus] = useState('');
+  const [diagnosticExportStatus, setDiagnosticExportStatus] = useState('');
   const [receiver] = useState(() => new Receiver(setState));
   const [channel, setChannel] = useState(() => preference('isdb-channel', '27', channelOptions));
   const [gain, setGain] = useState(() => preference('isdb-gain', '20.7', gainOptions));
@@ -97,91 +121,41 @@ function App() {
   useEffect(() => {
     if (logs.current && followLogs.current) logs.current.scrollTop = logs.current.scrollHeight;
   }, [state.logs]);
-  const copyDiagnosticData = async () => {
-    const result = state.result;
-    const transportBytes = result?.transport?.bytes;
-    const toArray = (value: Float32Array | undefined) =>
-      value ? Array.from(value) : null;
-    const payload = {
-      format: 'web-isdb-t-viewer-diagnostics',
-      schemaVersion: 2,
-      capturedAt: new Date().toISOString(),
-      application: {
-        repository: 'nestaida4096/web-isdb-t-viewer',
-        branch: 'perf/receiver-throughput-and-pilot-tracking',
-      },
-      environment: {
-        userAgent: navigator.userAgent,
-        platform: navigator.platform,
-        language: navigator.language,
-        hardwareConcurrency: navigator.hardwareConcurrency ?? null,
-        devicePixelRatio: window.devicePixelRatio,
-        screen: { width: window.screen.width, height: window.screen.height },
-        secureContext: window.isSecureContext,
-        webUsbAvailable: 'usb' in navigator,
-      },
-      configuration: {
-        physicalChannel: Number(channel),
-        gain: gain === 'auto' ? 'auto' : Number(gain),
-        selectedIqStage: iqStage,
-      },
-      receiver: {
-        status: state.status,
-        connected: state.connected,
-        busy: state.busy,
-        running: state.running,
-        error: state.error,
-        droppedWindows: state.dropped,
-        playbackRecoveries: state.recoveries,
-        decodeMs: state.decodeMs,
-        pipeline: state.pipeline,
-        synchronization: state.synchronization,
-        latency: state.latency,
-        progress: state.progress,
-        programInformation: state.programInformation,
-        logs: state.logs,
-      },
-      result: result
-        ? {
-            metrics: result.metrics,
-            transport: result.transport
-              ? {
-                  validPackets: result.transport.validPackets ?? null,
-                  failedPackets: result.transport.failedPackets ?? null,
-                  correctedBytes: result.transport.correctedBytes ?? null,
-                  tmccFrames: result.transport.tmccFrames,
-                  error: result.transport.error ?? null,
-                  parameters: result.transport.parameters ?? null,
-                  viterbiFullPasses: result.transport.viterbiFullPasses ?? null,
-                  viterbiProbePasses: result.transport.viterbiProbePasses ?? null,
-                  byteLength: transportBytes?.length ?? null,
-                  packetHeaderSamples: transportBytes
-                    ? Array.from(
-                        { length: Math.min(128, Math.floor(transportBytes.length / 188)) },
-                        (_, index) =>
-                          Array.from(transportBytes.subarray(index * 188, index * 188 + 4)),
-                      )
-                    : null,
-                }
-              : null,
-            diagnostics: {
-              inputIQ: toArray(result.diagnostics?.inputIQ),
-              fftCarriers: toArray(result.raw),
-              equalizedConstellation: toArray(result.points),
-              spectrum: {
-                frequency: toArray(result.spectrum?.x),
-                powerDbfsPerHz: toArray(result.spectrum?.y),
-              },
-            },
-          }
-        : null,
-    };
+  const exportDiagnosticData = () => {
     try {
-      await navigator.clipboard.writeText(JSON.stringify(payload));
-      setDiagnosticCopyStatus('診断データをコピーしました。JSONをこのチャットに貼り付けてください。');
+      const payload = buildDiagnosticPayload({
+        state,
+        channel,
+        gain,
+        iqStage,
+        environment: {
+          userAgent: navigator.userAgent,
+          platform: navigator.platform,
+          language: navigator.language,
+          hardwareConcurrency: navigator.hardwareConcurrency ?? null,
+          devicePixelRatio: window.devicePixelRatio,
+          screen: { width: window.screen.width, height: window.screen.height },
+          secureContext: window.isSecureContext,
+          webUsbAvailable: 'usb' in navigator,
+        },
+      });
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: 'application/json;charset=utf-8',
+      });
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = `web-isdb-t-viewer-diagnostics-${new Date()
+        .toISOString()
+        .replaceAll(':', '-')}.json`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      setDiagnosticExportStatus('診断データをJSONファイルとして保存しました。');
     } catch (error) {
-      setDiagnosticCopyStatus(
-        `コピーに失敗しました: ${error instanceof Error ? error.message : String(error)}`,
+      setDiagnosticExportStatus(
+        `ファイル出力に失敗しました: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   };
@@ -279,6 +253,12 @@ function App() {
         ? ['1/2', '2/3', '3/4', '5/6', '7/8'][transport.parameters.rateIndex]
         : '—',
     ],
+  ];
+  const detailedNumericEntries = [
+    ...numericDiagnosticEntries(metrics, 'metrics'),
+    ...numericDiagnosticEntries(transport, 'transport'),
+    ...numericDiagnosticEntries(state.pipeline, 'pipeline'),
+    ...numericDiagnosticEntries(state.synchronization.stats, 'synchronization.stats'),
   ];
   return (
     <Container fluid mih="100dvh" px={{ base: 'xs', sm: 'md' }} py="sm">
@@ -412,6 +392,30 @@ function App() {
                 </SimpleGrid>
               </Paper>
               <Paper withBorder p="md">
+                <Text size="sm" fw={600} mb="xs">取得できた数値の詳細</Text>
+                <Text size="xs" c="dimmed" mb="sm">
+                  メトリクス・復調・トランスポート・受信パイプラインの数値を全件表示します。配列データは件数と最小・最大値を表示します。
+                </Text>
+                <Box mah={360} style={{ overflow: 'auto' }}>
+                  <Table striped withTableBorder withColumnBorders fz="xs">
+                    <Table.Thead>
+                      <Table.Tr>
+                        <Table.Th>項目</Table.Th>
+                        <Table.Th>値</Table.Th>
+                      </Table.Tr>
+                    </Table.Thead>
+                    <Table.Tbody>
+                      {detailedNumericEntries.map(([label, value]) => (
+                        <Table.Tr key={label}>
+                          <Table.Td style={{ overflowWrap: 'anywhere' }}>{label}</Table.Td>
+                          <Table.Td style={{ fontFamily: 'monospace', overflowWrap: 'anywhere' }}>{value}</Table.Td>
+                        </Table.Tr>
+                      ))}
+                    </Table.Tbody>
+                  </Table>
+                </Box>
+              </Paper>
+              <Paper withBorder p="md">
                 <Group justify="space-between" align="center" mb="xs">
                   <Text size="sm" fw={600}>同期状態の時系列</Text>
                   <Text size="xs" c="dimmed">{state.synchronization.history.length} / 120 windows</Text>
@@ -483,13 +487,13 @@ function App() {
                   <Button
                     size="sm"
                     variant="light"
-                    onClick={() => void copyDiagnosticData()}
+                    onClick={exportDiagnosticData}
                   >
-                    診断データをコピー
+                    診断データをJSONファイルに保存
                   </Button>
-                  {diagnosticCopyStatus && (
-                    <Text size="xs" c={diagnosticCopyStatus.startsWith('コピーに失敗') ? 'red' : 'teal'}>
-                      {diagnosticCopyStatus}
+                  {diagnosticExportStatus && (
+                    <Text size="xs" c={diagnosticExportStatus.startsWith('ファイル出力に失敗') ? 'red' : 'teal'}>
+                      {diagnosticExportStatus}
                     </Text>
                   )}
                 </Stack>
