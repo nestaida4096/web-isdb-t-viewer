@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LiveTransport, TransportJoiner } from '../src/media/live-transport.js';
 import { Receiver } from '../src/receiver/receiver-core.js';
+import { deinterleave } from '../src/receiver/transport.js';
+import { FREQUENCY_PERM } from '../src/receiver/isdb-tables.js';
 const deferred = () => {
   let resolve;
   const promise = new Promise((done) => {
@@ -156,4 +158,37 @@ test('stopped receivers ignore late playback errors', async () => {
   receiver.recoverPlayback(stream, 'late failure');
   assert.equal(receiver.state.stream, null);
   assert.equal(receiver.state.recoveries, 0);
+});
+
+test('precomputed carrier maps preserve frequency and I/Q deinterleaving', () => {
+  const control = new Set(
+    [2693, 2723, 2878, 2941, 2599, 2681, 2798, 2801, 2818, 2836, 2969, 2999].map(
+      (carrier) => carrier - 2592,
+    ),
+  );
+  const carriers = new Float32Array(4 * 432 * 2);
+  const sampleValue = (symbol, carrier) => Math.fround((symbol * 432 + carrier + 1) / 2048);
+  for (let symbol = 0; symbol < 4; symbol++)
+    for (let carrier = 0; carrier < 432; carrier++) {
+      const at = 2 * (symbol * 432 + carrier);
+      carriers[at] = sampleValue(symbol, carrier);
+      carriers[at + 1] = -sampleValue(symbol, carrier);
+    }
+  const actual = deinterleave(carriers, 0, 0);
+  const positions = Array.from({ length: 4 }, (_, symbol) =>
+    Array.from({ length: 432 }, (_, carrier) => carrier).filter(
+      (carrier) => carrier % 12 !== 3 * (symbol % 4) && !control.has(carrier),
+    ),
+  );
+  for (let sample = 0; sample < actual.length / 2; sample++) {
+    const iSymbol = Math.floor(sample / 384),
+      iCarrier = sample % 384,
+      qSample = sample + 120,
+      qSymbol = Math.floor(qSample / 384),
+      qCarrier = qSample % 384,
+      iSource = positions[iSymbol][FREQUENCY_PERM[iCarrier]],
+      qSource = positions[qSymbol][FREQUENCY_PERM[qCarrier]];
+    assert.equal(actual[2 * sample], sampleValue(iSymbol, iSource));
+    assert.equal(actual[2 * sample + 1], -sampleValue(qSymbol, qSource));
+  }
 });

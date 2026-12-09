@@ -5,6 +5,14 @@ const CONTROL = new Set(
   [2693, 2723, 2878, 2941, 2599, 2681, 2798, 2801, 2818, 2836, 2969, 2999].map((k) => k - 2592),
 );
 const RATE = [1 / 2, 2 / 3, 3 / 4, 5 / 6, 7 / 8];
+const DATA_POSITIONS = Array.from({ length: 4 }, (_, phase) => {
+  const positions = [];
+  for (let k = 0; k < 432; k++)
+    if (k % 12 !== 3 * phase && !CONTROL.has(k)) positions.push(k);
+  if (positions.length !== 384) throw new Error('ISDB-T data carrier count mismatch');
+  return Uint16Array.from(positions);
+});
+
 function field(bits, start, n) {
   let v = 0;
   for (let i = 0; i < n; i++) v = (v << 1) | bits[start + i];
@@ -54,10 +62,7 @@ export function deinterleave(carriers, firstSpPhase, depth) {
   const symbols = carriers.length / 864,
     frequency = new Float32Array(symbols * 384 * 2);
   for (let j = 0; j < symbols; j++) {
-    const positions = [];
-    for (let k = 0; k < 432; k++)
-      if (k % 12 !== 3 * ((firstSpPhase + j) % 4) && !CONTROL.has(k)) positions.push(k);
-    if (positions.length !== 384) throw new Error('ISDB-T data carrier count mismatch');
+    const positions = DATA_POSITIONS[(firstSpPhase + j) % 4];
     for (let k = 0; k < 384; k++) {
       const input = 2 * (j * 432 + positions[FREQUENCY_PERM[k]]),
         output = 2 * (j * 384 + k);
@@ -196,18 +201,48 @@ export function decodeTransport(carriers, metrics, progress = () => {}) {
     };
   progress(`Time deinterleaving I=${frame.interleave}`);
   const soft = deinterleave(carriers, metrics.firstSpPhase, frame.interleave);
-  let best = { score: 0 };
-  // Unknown puncture phase after removing the acquisition transient.
-  const puncturePhases = [1, 4, 6, 10, 14][frame.rateIndex];
+  const puncturePhases = [1, 4, 6, 10, 14][frame.rateIndex],
+    probeLength = Math.min(soft.length, 180000);
+  let best = { score: 0 },
+    selectedPhase = -1,
+    viterbiProbePasses = 0,
+    viterbiFullPasses = 0;
+  // Probe a short prefix first. Packet sync is normally identifiable well
+  // before the full capture has been decoded, avoiding a full-length Viterbi
+  // pass for every possible puncture phase.
   for (let phase = 0; phase < puncturePhases; phase++) {
-    progress(`Viterbi decoding ${phase + 1}/${puncturePhases}`);
-    const bits = viterbi(soft, frame.rateIndex, phase),
-      alignment = packetAlignment(bits);
+    progress(`Viterbi phase probe ${phase + 1}/${puncturePhases}`);
+    const probe = viterbi(soft.subarray(0, probeLength), frame.rateIndex, phase),
+      alignment = packetAlignment(probe);
+    viterbiProbePasses++;
     if (alignment.score > best.score) best = { ...alignment, puncturePhase: phase };
-    if (alignment.score > 0.85) break;
+    if (alignment.score >= 0.85) {
+      selectedPhase = phase;
+      break;
+    }
+  }
+  if (selectedPhase >= 0) {
+    progress('Full Viterbi decode');
+    const bits = viterbi(soft, frame.rateIndex, selectedPhase);
+    viterbiFullPasses++;
+    best = { ...packetAlignment(bits), puncturePhase: selectedPhase };
+  } else {
+    // A weak or noisy prefix is not sufficient to choose a phase. Preserve
+    // the exhaustive full-capture search as the correctness fallback.
+    best = { score: 0 };
+    for (let phase = 0; phase < puncturePhases; phase++) {
+      progress(`Viterbi full search ${phase + 1}/${puncturePhases}`);
+      const bits = viterbi(soft, frame.rateIndex, phase),
+        alignment = packetAlignment(bits);
+      viterbiFullPasses++;
+      if (alignment.score > best.score) best = { ...alignment, puncturePhase: phase };
+      if (alignment.score > 0.85) break;
+    }
   }
   info.syncScore = best.score;
   info.puncturePhase = best.puncturePhase;
+  info.viterbiProbePasses = viterbiProbePasses;
+  info.viterbiFullPasses = viterbiFullPasses;
   if (best.score < 0.15)
     return { ...info, bytes: new Uint8Array(), error: 'No transport packet synchronization' };
   progress('Byte deinterleaving and RS correction');

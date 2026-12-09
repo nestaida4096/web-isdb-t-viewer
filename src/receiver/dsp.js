@@ -203,7 +203,26 @@ export function synchronize(re, im) {
     estimates = new Float64Array(symbolCount),
     weights = new Float64Array(symbolCount);
   let trackingDeviation = 0,
-    maximumDeviation = 0;
+    coherenceSum = 0,
+    minimumCoherence = 1,
+    lowConfidenceSymbols = 0,
+    firstEdgeCoherenceSum = 0,
+    lastEdgeCoherenceSum = 0,
+    firstEdgeLowConfidenceSymbols = 0,
+    lastEdgeLowConfidenceSymbols = 0,
+    firstReliableWeighted = 0,
+    firstReliableWeight = 0,
+    lastReliableWeighted = 0,
+    lastReliableWeight = 0,
+    firstReliableSymbols = 0,
+    lastReliableSymbols = 0;
+  const edgeCount = Math.max(1, Math.floor(symbolCount / 10));
+  let firstWeighted = 0,
+    firstWeight = 0,
+    firstUnweighted = 0,
+    lastWeighted = 0,
+    lastWeight = 0,
+    lastUnweighted = 0;
   for (let j = 0; j < symbolCount; j++) {
     const at = best.timing + j * period,
       a = pr[at + best.guard] - pr[at],
@@ -215,8 +234,41 @@ export function synchronize(re, im) {
     estimate += Math.round((globalCfo - estimate) / spacing) * spacing;
     estimates[j] = estimate;
     weights[j] = coherence;
-    maximumDeviation = Math.max(maximumDeviation, Math.abs(estimate - globalCfo));
+    coherenceSum += coherence;
+    minimumCoherence = Math.min(minimumCoherence, coherence);
+    if (coherence < 0.15) lowConfidenceSymbols++;
+    if (j < edgeCount) {
+      firstWeighted += estimate * coherence;
+      firstWeight += coherence;
+      firstUnweighted += estimate;
+      firstEdgeCoherenceSum += coherence;
+      if (coherence < 0.15) firstEdgeLowConfidenceSymbols++;
+      else {
+        firstReliableWeighted += estimate * coherence;
+        firstReliableWeight += coherence;
+        firstReliableSymbols++;
+      }
+    }
+    if (j >= symbolCount - edgeCount) {
+      lastWeighted += estimate * coherence;
+      lastWeight += coherence;
+      lastUnweighted += estimate;
+      lastEdgeCoherenceSum += coherence;
+      if (coherence < 0.15) lastEdgeLowConfidenceSymbols++;
+      else {
+        lastReliableWeighted += estimate * coherence;
+        lastReliableWeight += coherence;
+        lastReliableSymbols++;
+      }
+    }
   }
+  const firstCfo = firstWeight > 0.05 ? firstWeighted / firstWeight : globalCfo,
+    lastCfo = lastWeight > 0.05 ? lastWeighted / lastWeight : globalCfo,
+    cfoDriftEstimateHz = lastCfo - firstCfo,
+    cfoDriftUnweightedHz =
+      lastUnweighted / edgeCount - firstUnweighted / edgeCount,
+    averageCpCoherence = coherenceSum / Math.max(1, symbolCount),
+    trackCfo = Math.abs(cfoDriftEstimateHz) > 2;
   const spectra = [];
   for (let j = 0; j < symbolCount; j++) {
     // A short symmetric weighted average suppresses CP-estimator noise while
@@ -231,10 +283,7 @@ export function synchronize(re, im) {
     }
     const localCfo = totalWeight > 0.05 ? weighted / totalWeight : globalCfo,
       confidence = Math.min(1, Math.max(0, (weights[j] - 0.15) / 0.65)),
-      trackedCfo =
-        maximumDeviation > 2
-          ? globalCfo + (localCfo - globalCfo) * confidence
-          : globalCfo;
+      trackedCfo = trackCfo ? globalCfo + (localCfo - globalCfo) * confidence : globalCfo;
     trackingDeviation += Math.abs(trackedCfo - globalCfo);
     const start = fftStart + j * period;
     const r = re.slice(start, start + n),
@@ -252,12 +301,62 @@ export function synchronize(re, im) {
       guardRatio: `1/${n / best.guard}`,
       fractionalCfoHz: globalCfo,
       cfoTrackingDeviationHz: trackingDeviation / Math.max(1, symbolCount),
+      cfoDriftEstimateHz,
+      cfoDriftUnweightedHz,
+      cfoFirstEdgeHz: firstCfo,
+      cfoLastEdgeHz: lastCfo,
+      cfoEdgeSymbols: edgeCount,
+      cpCoherenceAverage: averageCpCoherence,
+      cpCoherenceMinimum: minimumCoherence,
+      cpLowConfidenceSymbols: lowConfidenceSymbols,
+      cpLowConfidenceThreshold: 0.15,
+      cpFirstEdgeAverage: firstEdgeCoherenceSum / edgeCount,
+      cpLastEdgeAverage: lastEdgeCoherenceSum / edgeCount,
+      cpFirstEdgeLowConfidenceSymbols: firstEdgeLowConfidenceSymbols,
+      cpLastEdgeLowConfidenceSymbols: lastEdgeLowConfidenceSymbols,
+      cfoFirstEdgeReliableHz: firstReliableWeight > 0 ? firstReliableWeighted / firstReliableWeight : null,
+      cfoLastEdgeReliableHz: lastReliableWeight > 0 ? lastReliableWeighted / lastReliableWeight : null,
+      cfoFirstEdgeReliableSymbols: firstReliableSymbols,
+      cfoLastEdgeReliableSymbols: lastReliableSymbols,
       guardCandidates: candidates,
     },
   };
 }
 
 const bin = (k, offset) => (k - 216 + offset + FFT_SIZE) % FFT_SIZE;
+// Decision-directed QPSK error power against the nearest ideal constellation point.
+// Ideal symbols have unit average energy, so sqrt(mean(errorPower)) is normalized EVM.
+export function qpskDecisionErrorPower(real, imag) {
+  const ideal = Math.SQRT1_2;
+  const referenceReal = real < 0 ? -ideal : ideal;
+  const referenceImag = imag < 0 ? -ideal : ideal;
+  return (real - referenceReal) ** 2 + (imag - referenceImag) ** 2;
+}
+
+function pilotCoherenceScore(spectra, offset, phase, start, end) {
+  let score = 0,
+    count = 0;
+  for (let j = start; j < end; j++) {
+    const [r, q] = spectra[j];
+    let cr = 0,
+      ci = 0,
+      ea = 0,
+      eb = 0;
+    for (let k = 3 * ((phase + j) % 4); k + 12 < 432; k += 12) {
+      const a = bin(k, offset),
+        b = bin(k + 12, offset),
+        sign = pilots[k] * pilots[k + 12] > 0 ? 1 : -1;
+      cr += sign * (r[b] * r[a] + q[b] * q[a]);
+      ci += sign * (q[b] * r[a] - r[b] * q[a]);
+      ea += r[a] ** 2 + q[a] ** 2;
+      eb += r[b] ** 2 + q[b] ** 2;
+    }
+    score += Math.hypot(cr, ci) / Math.max(1e-15, Math.sqrt(ea * eb));
+    count++;
+  }
+  return count ? score / count : null;
+}
+
 export function equalize(spectra, retainCarriers = false) {
   let bestScore = -1,
     bestOffset = 0,
@@ -265,25 +364,7 @@ export function equalize(spectra, retainCarriers = false) {
   const searchSymbols = Math.min(100, spectra.length);
   for (let offset = -90; offset <= 90; offset++) {
     for (let phase = 0; phase < 4; phase++) {
-      let score = 0;
-      for (let j = 0; j < searchSymbols; j++) {
-        const [r, q] = spectra[j];
-        let cr = 0,
-          ci = 0,
-          ea = 0,
-          eb = 0;
-        for (let k = 3 * ((phase + j) % 4); k + 12 < 432; k += 12) {
-          const a = bin(k, offset),
-            b = bin(k + 12, offset),
-            sign = pilots[k] * pilots[k + 12] > 0 ? 1 : -1;
-          cr += sign * (r[b] * r[a] + q[b] * q[a]);
-          ci += sign * (q[b] * r[a] - r[b] * q[a]);
-          ea += r[a] ** 2 + q[a] ** 2;
-          eb += r[b] ** 2 + q[b] ** 2;
-        }
-        score += Math.hypot(cr, ci) / Math.max(1e-15, Math.sqrt(ea * eb));
-      }
-      score /= searchSymbols;
+      const score = pilotCoherenceScore(spectra, offset, phase, 0, searchSymbols);
       if (score > bestScore) {
         bestScore = score;
         bestOffset = offset;
@@ -291,6 +372,24 @@ export function equalize(spectra, retainCarriers = false) {
       }
     }
   }
+  // Keep the historical search score for lock decisions. These independent
+  // measurements evaluate the selected candidate on held-out symbols and on
+  // the complete capture, exposing any first-100-symbol search optimism.
+  const pilotValidationSymbols = spectra.length - searchSymbols,
+    pilotCoherenceValidation = pilotCoherenceScore(
+      spectra,
+      bestOffset,
+      bestPhase,
+      searchSymbols,
+      spectra.length,
+    ),
+    pilotCoherenceAllSymbols = pilotCoherenceScore(
+      spectra,
+      bestOffset,
+      bestPhase,
+      0,
+      spectra.length,
+    );
   const raw = [],
     points = [];
   const carriers = retainCarriers ? new Float32Array(spectra.length * 432 * 2) : null;
@@ -334,15 +433,14 @@ export function equalize(spectra, retainCarriers = false) {
         carriers[2 * (j * 432 + k)] = (vr * Math.cos(ph) + vi * Math.sin(ph)) / amp;
         carriers[2 * (j * 432 + k) + 1] = (vi * Math.cos(ph) - vr * Math.sin(ph)) / amp;
       }
-      if (
-        k <= start ||
-        k >= start + 12 * (amplitude.length - 1) ||
-        (k - start) % 12 === 0 ||
-        CONTROL.has(k + 2592)
-      )
-        continue;
-      const p = Math.floor((k - start) / 12),
-        f = ((k - start) % 12) / 12;
+      // Include edge data carriers: use the nearest SP pair for linear
+      // extrapolation outside the first/last pilot, matching retained carriers.
+      if ((k - start) % 12 === 0 || CONTROL.has(k + 2592)) continue;
+      const p = Math.max(
+          0,
+          Math.min(amplitude.length - 2, Math.floor((k - start) / 12)),
+        ),
+        f = (k - start) / 12 - p;
       const amp = amplitude[p] * (1 - f) + amplitude[p + 1] * f;
       if (amp <= threshold || amp < 1e-15) continue;
       const phase = angle[p] * (1 - f) + angle[p + 1] * f,
@@ -350,7 +448,7 @@ export function equalize(spectra, retainCarriers = false) {
         s = Math.sin(phase);
       const zr = (vr * c + vi * s) / amp,
         zi = (vi * c - vr * s) / amp;
-      error += (Math.abs(zr) - Math.SQRT1_2) ** 2 + (Math.abs(zi) - Math.SQRT1_2) ** 2;
+      error += qpskDecisionErrorPower(zr, zi);
       if (count % stride === 0) points.push(zr, zi);
       count++;
     }
@@ -363,6 +461,11 @@ export function equalize(spectra, retainCarriers = false) {
     points: new Float32Array(points),
     metrics: {
       pilotCoherence: bestScore,
+      pilotCoherenceSearch: bestScore,
+      pilotCoherenceValidation,
+      pilotCoherenceAllSymbols,
+      pilotSearchSymbols: searchSymbols,
+      pilotValidationSymbols,
       integerCfoBins: bestOffset,
       firstSpPhase: bestPhase,
       evmPercent: evm === null ? null : 100 * evm,
@@ -374,7 +477,7 @@ export function equalize(spectra, retainCarriers = false) {
 
 export function analyzeIQ(
   bytes,
-  { sampleRate = SAMPLE_RATE, offset = TUNER_OFFSET, decode = false } = {},
+  { sampleRate = SAMPLE_RATE, offset = TUNER_OFFSET, decode = false, tuning = null } = {},
   progress = () => {},
 ) {
   if (
@@ -391,7 +494,9 @@ export function analyzeIQ(
     Math.abs(offset - TUNER_OFFSET) > 1000
   )
     throw new Error('IQ requires 2.048 MS/s and a +400 kHz tuner offset');
-  progress('Spectrum and resampling');
+  const stageTimingsMs = {};
+  let stageStarted = performance.now();
+  progress('Spectrum');
   const skip = Math.round(sampleRate * 0.2),
     size = bytes.length / 2 - skip;
   const re = new Float64Array(size),
@@ -399,10 +504,15 @@ export function analyzeIQ(
   let mr = 0,
     mi = 0,
     clipped = 0;
+  // Keep a bounded view of the incoming ADC IQ before DC removal and tuning.
+  // This is diagnostic-only and does not participate in any DSP decision.
+  const inputIQ = [];
+  const inputStride = Math.max(1, Math.ceil(size / 4096));
   for (let i = 0; i < bytes.length; i++) if (bytes[i] === 0 || bytes[i] === 255) clipped++;
   for (let i = 0; i < size; i++) {
     re[i] = (bytes[2 * (i + skip)] - 127.5) / 128;
     im[i] = (bytes[2 * (i + skip) + 1] - 127.5) / 128;
+    if (i % inputStride === 0) inputIQ.push(re[i], im[i]);
     mr += re[i];
     mi += im[i];
   }
@@ -413,20 +523,41 @@ export function analyzeIQ(
     im[i] -= mi;
   }
   const psd = spectrum(re, im, sampleRate, offset);
+  stageTimingsMs.spectrumMs = performance.now() - stageStarted;
+  stageStarted = performance.now();
   frequencyShift(re, im, offset, sampleRate);
   const [r, q] = resample(re, im, sampleRate);
+  stageTimingsMs.resampleAndMixMs = performance.now() - stageStarted;
   progress('OFDM synchronization');
+  stageStarted = performance.now();
   const sync = synchronize(r, q);
+  stageTimingsMs.synchronizationMs = performance.now() - stageStarted;
   progress('Pilot search and equalization');
+  stageStarted = performance.now();
   const eq = equalize(sync.spectra, decode);
+  stageTimingsMs.equalizationMs = performance.now() - stageStarted;
   const metrics = {
     mode: 3,
     sampleRate,
     offset,
+    targetRfHz: tuning?.targetRfHz ?? null,
+    requestedTunerRfHz: tuning?.requestedTunerRfHz ?? null,
+    pllDerivedRfHz: tuning?.pllDerivedRfHz ?? null,
+    pllDerivedRfErrorHz:
+      tuning?.pllDerivedRfHz != null && tuning?.requestedTunerRfHz != null
+        ? tuning.pllDerivedRfHz - tuning.requestedTunerRfHz
+        : null,
+    requestedSampleRateHz: tuning?.requestedSampleRateHz ?? null,
+    calculatedSampleRateHz: tuning?.calculatedSampleRateHz ?? sampleRate,
+    sampleRateCalculationDeltaHz:
+      tuning?.calculatedSampleRateHz != null && tuning?.requestedSampleRateHz != null
+        ? tuning.calculatedSampleRateHz - tuning.requestedSampleRateHz
+        : null,
     symbols: sync.spectra.length,
     clippedPercent: (100 * clipped) / bytes.length,
     ...sync.metrics,
     ...eq.metrics,
+    stageTimingsMs,
   };
   metrics.totalCfoHz =
     metrics.fractionalCfoHz + (metrics.integerCfoBins * ANALYSIS_RATE) / FFT_SIZE;
@@ -438,6 +569,11 @@ export function analyzeIQ(
     correlation: sync.folded,
     raw: eq.raw,
     points: eq.points,
+    diagnostics: {
+      // ADC-domain IQ after the initial settling interval, before DC removal,
+      // frequency translation, resampling, synchronization, or equalization.
+      inputIQ: Float32Array.from(inputIQ),
+    },
     metrics,
   };
 }

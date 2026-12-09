@@ -9,8 +9,10 @@ import {
   Paper,
   Progress,
   Select,
+  SegmentedControl,
   SimpleGrid,
   Stack,
+  Table,
   Text,
 } from '@mantine/core';
 import { Receiver, initialState } from '../receiver/receiver.js';
@@ -20,6 +22,7 @@ import { SignalPlot } from '../components/SignalPlot';
 import { ProgramInformation } from '../components/ProgramInformation';
 import { VideoPlayer } from '../components/VideoPlayer';
 import type { LiveTransport } from '../media/live-transport.js';
+import { buildDiagnosticPayload } from '../receiver/diagnostics.js';
 
 const channelOptions = channels.map(({ channel, center }) => ({
   value: String(channel),
@@ -43,8 +46,57 @@ function preference(key: string, fallback: string, choices: { value: string }[])
     return fallback;
   }
 }
+function numericDiagnosticEntries(value: unknown, prefix: string): [string, string][] {
+  if (value === null) return [[prefix, 'null']];
+  if (typeof value === 'number') return [[prefix, Number.isFinite(value) ? String(value) : '非有限値']];
+  if (ArrayBuffer.isView(value)) {
+    const samples = value as unknown as ArrayLike<number>;
+    let minimum = Infinity, maximum = -Infinity, finiteCount = 0;
+    for (let index = 0; index < samples.length; index++) {
+      const sample = samples[index];
+      if (!Number.isFinite(sample)) continue;
+      minimum = Math.min(minimum, sample);
+      maximum = Math.max(maximum, sample);
+      finiteCount++;
+    }
+    return [
+      [`${prefix}.length`, String(samples.length)],
+      [`${prefix}.min`, finiteCount ? String(minimum) : '—'],
+      [`${prefix}.max`, finiteCount ? String(maximum) : '—'],
+    ];
+  }
+  if (Array.isArray(value)) {
+    const objectItems = value.flatMap((item, index) =>
+      item && typeof item === 'object' && !ArrayBuffer.isView(item)
+        ? numericDiagnosticEntries(item, `${prefix}[${index}]`)
+        : [],
+    );
+    let minimum = Infinity, maximum = -Infinity, numericCount = 0;
+    for (const item of value) {
+      if (typeof item !== 'number' || !Number.isFinite(item)) continue;
+      minimum = Math.min(minimum, item);
+      maximum = Math.max(maximum, item);
+      numericCount++;
+    }
+    return [
+      [`${prefix}.length`, String(value.length)],
+      [`${prefix}.min`, numericCount ? String(minimum) : '—'],
+      [`${prefix}.max`, numericCount ? String(maximum) : '—'],
+      ...objectItems,
+    ];
+  }
+  if (value && typeof value === 'object') {
+    return Object.entries(value).flatMap(([key, item]) =>
+      numericDiagnosticEntries(item, prefix ? `${prefix}.${key}` : key),
+    );
+  }
+  return [];
+}
+
 function App() {
   const [state, setState] = useState(initialState);
+  const [iqStage, setIqStage] = useState<'input' | 'fft' | 'equalized'>('equalized');
+  const [diagnosticExportStatus, setDiagnosticExportStatus] = useState('');
   const [receiver] = useState(() => new Receiver(setState));
   const [channel, setChannel] = useState(() => preference('isdb-channel', '27', channelOptions));
   const [gain, setGain] = useState(() => preference('isdb-gain', '20.7', gainOptions));
@@ -61,6 +113,14 @@ function App() {
   );
   const recoverPlayback = useCallback(
     (stream: LiveTransport, message: string) => receiver.recoverPlayback(stream, message),
+    [receiver],
+  );
+  const reportPlaybackMetrics = useCallback(
+    (metrics: {
+      playbackBufferedAheadSec: number | null;
+      playbackReadyState: number;
+      playbackWaitingEvents: number;
+    }) => receiver.reportPlaybackMetrics(metrics),
     [receiver],
   );
   useEffect(() => {
@@ -85,6 +145,44 @@ function App() {
   useEffect(() => {
     if (logs.current && followLogs.current) logs.current.scrollTop = logs.current.scrollHeight;
   }, [state.logs]);
+  const exportDiagnosticData = () => {
+    try {
+      const payload = buildDiagnosticPayload({
+        state,
+        channel,
+        gain,
+        iqStage,
+        environment: {
+          userAgent: navigator.userAgent,
+          platform: navigator.platform,
+          language: navigator.language,
+          hardwareConcurrency: navigator.hardwareConcurrency ?? null,
+          devicePixelRatio: window.devicePixelRatio,
+          screen: { width: window.screen.width, height: window.screen.height },
+          secureContext: window.isSecureContext,
+          webUsbAvailable: 'usb' in navigator,
+        },
+      });
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: 'application/json;charset=utf-8',
+      });
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = `web-isdb-t-viewer-diagnostics-${new Date()
+        .toISOString()
+        .replaceAll(':', '-')}.json`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      setDiagnosticExportStatus('JSONファイルのダウンロードを開始しました。');
+    } catch (error) {
+      setDiagnosticExportStatus(
+        `ファイル出力に失敗しました: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  };
   const actionDisabled = state.busy || state.running;
   const metrics = state.result?.metrics,
     transport = state.result?.transport;
@@ -112,14 +210,62 @@ function App() {
   };
   const entries = [
     ['Decode time', format(state.decodeMs / 1000, ' s', 2)],
+    ['Resample / mix', format(metrics?.stageTimingsMs?.resampleAndMixMs, ' ms', 0)],
+    ['OFDM sync', format(metrics?.stageTimingsMs?.synchronizationMs, ' ms', 0)],
+    ['Equalization', format(metrics?.stageTimingsMs?.equalizationMs, ' ms', 0)],
+    ['Transport decode', format(metrics?.stageTimingsMs?.transportDecodeMs, ' ms', 0)],
+    ['Worker total', format(metrics?.stageTimingsMs?.workerTotalMs, ' ms', 0)],
+    ['CFO drift (weighted)', format(metrics?.cfoDriftEstimateHz, ' Hz', 2)],
+    ['CFO drift (unweighted)', format(metrics?.cfoDriftUnweightedHz, ' Hz', 2)],
+    ['CFO first / last edge', format(metrics?.cfoFirstEdgeHz, ' Hz', 2) + ' / ' + format(metrics?.cfoLastEdgeHz, ' Hz', 2)],
+    ['CP coherence avg / min', format(metrics?.cpCoherenceAverage, ' / ', 3) + format(metrics?.cpCoherenceMinimum, '', 3)],
+    ['CP low-confidence symbols', String(metrics?.cpLowConfidenceSymbols ?? 0) + ' / ' + String(metrics?.symbols ?? 0) + ' (< ' + String(metrics?.cpLowConfidenceThreshold ?? 0.15) + ')'],
+    ['CP edge coherence (first / last)', format(metrics?.cpFirstEdgeAverage, ' / ', 3) + format(metrics?.cpLastEdgeAverage, '', 3)],
+    ['CP edge low-confidence (first / last)', String(metrics?.cpFirstEdgeLowConfidenceSymbols ?? 0) + ' / ' + String(metrics?.cpLastEdgeLowConfidenceSymbols ?? 0) + ' of ' + String(metrics?.cfoEdgeSymbols ?? 0)],
+    ['Reliable CFO edge (first / last)', format(metrics?.cfoFirstEdgeReliableHz, ' / ', 2) + format(metrics?.cfoLastEdgeReliableHz, ' Hz', 2)],
+    ['Reliable CFO samples (first / last)', String(metrics?.cfoFirstEdgeReliableSymbols ?? 0) + ' / ' + String(metrics?.cfoLastEdgeReliableSymbols ?? 0)],
+    ['Sync windows', String(state.synchronization.stats.windows)],
+    ['Sync failures', String(state.synchronization.stats.failures)],
+    ['Analysis errors', String(state.synchronization.stats.analysisErrors)],
+    ['Sync failure rate', format(state.synchronization.stats.windows > state.synchronization.stats.analysisErrors ? (100 * state.synchronization.stats.failures) / (state.synchronization.stats.windows - state.synchronization.stats.analysisErrors) : null, '%', 1)],
+    ['Sync recoveries', String(state.synchronization.stats.recoveries)],
+    ['Consecutive sync failures', String(state.synchronization.stats.consecutiveFailures)],
+    ['Last sync recovery', format(state.synchronization.stats.lastRecoveryMs != null ? state.synchronization.stats.lastRecoveryMs / 1000 : null, ' s', 2)],
+    ['Current sync outage', format(state.synchronization.stats.currentOutageMs / 1000, ' s', 2)],
+    [
+      'Viterbi passes',
+      transport
+        ? `${transport.viterbiFullPasses ?? 0} full + ${transport.viterbiProbePasses ?? 0} probe`
+        : '—',
+    ],
     ['Dropped windows', String(state.dropped)],
     ['Playback recoveries', String(state.recoveries)],
+    ['USB read avg / max', `${format(state.pipeline.usbReadAvgMs, ' / ', 2)}${format(state.pipeline.usbReadMaxMs, ' ms', 2)}`],
+    ['Capture interval', format(state.pipeline.captureIntervalMs, ' ms', 0)],
+    ['Capture queue wait', format(state.pipeline.captureQueueWaitMs, ' ms', 0)],
+    ['Capture overruns', String(state.pipeline.captureOverruns)],
+    ['Decode load / budget', format(state.pipeline.decodeLoadPercent, '%', 1)],
+    ['TS output rate', format(state.pipeline.transportBytesPerSecond, ' B/s', 0)],
+    ['Playback buffer ahead', format(state.pipeline.playbackBufferedAheadSec, ' s', 2)],
+    ['Playback ready state', String(state.pipeline.playbackReadyState)],
+    ['Playback waiting events', String(state.pipeline.playbackWaitingEvents)],
     ['MER', format(metrics?.merDb, ' dB')],
     ['EVM', format(metrics?.evmPercent, '%')],
-    ['Carrier offset', format(metrics?.totalCfoHz, ' Hz')],
+    ['Target RF', format(metrics?.targetRfHz != null ? metrics.targetRfHz / 1e6 : null, ' MHz', 6)],
+    ['Tuner target', format(metrics?.requestedTunerRfHz != null ? metrics.requestedTunerRfHz / 1e6 : null, ' MHz', 6)],
+    ['PLL-derived RF', format(metrics?.pllDerivedRfHz != null ? metrics.pllDerivedRfHz / 1e6 : null, ' MHz', 6)],
+    ['PLL frequency delta', format(metrics?.pllDerivedRfErrorHz, ' Hz', 3)],
+    ['DSP mix offset', format(metrics?.offset, ' Hz', 1)],
+    ['Requested sample rate', format(metrics?.requestedSampleRateHz != null ? metrics.requestedSampleRateHz / 1e6 : null, ' MS/s', 6)],
+    ['Calculated sample rate', format(metrics?.calculatedSampleRateHz != null ? metrics.calculatedSampleRateHz / 1e6 : null, ' MS/s', 6)],
+    ['Sample-rate delta', format(metrics?.sampleRateCalculationDeltaHz, ' Hz', 3)],
+    ['Residual CFO', format(metrics?.totalCfoHz, ' Hz')],
     ['ADC clipping', format(metrics?.clippedPercent, '%', 3)],
     ['CP correlation', format(metrics?.cpCorrelation, '', 3)],
-    ['Pilot coherence', format(metrics?.pilotCoherence, '', 3)],
+    ['Pilot coherence (search)', format(metrics?.pilotCoherenceSearch, '', 3)],
+    ['Pilot coherence (validation)', format(metrics?.pilotCoherenceValidation, '', 3)],
+    ['Pilot coherence (all symbols)', format(metrics?.pilotCoherenceAllSymbols, '', 3)],
+    ['Pilot search / validation symbols', String(metrics?.pilotSearchSymbols ?? 0) + ' / ' + String(metrics?.pilotValidationSymbols ?? 0)],
     ['Guard interval', metrics?.guardRatio || '—'],
     ['Symbols', metrics?.symbols.toLocaleString() || '—'],
     ['RS packets', transport?.validPackets?.toLocaleString() ?? '—'],
@@ -131,6 +277,23 @@ function App() {
         ? ['1/2', '2/3', '3/4', '5/6', '7/8'][transport.parameters.rateIndex]
         : '—',
     ],
+  ];
+  const detailedNumericEntries = [
+    ...numericDiagnosticEntries(state.result, 'result'),
+    ...numericDiagnosticEntries(state.pipeline, 'pipeline'),
+    ...numericDiagnosticEntries(state.synchronization.stats, 'synchronization.stats'),
+    ...numericDiagnosticEntries(state.synchronization.history, 'synchronization.history'),
+    ...numericDiagnosticEntries({
+      decodeMs: state.decodeMs,
+      droppedWindows: state.dropped,
+      playbackRecoveries: state.recoveries,
+      latency: state.latency,
+      progress: state.progress,
+      hardwareConcurrency: navigator.hardwareConcurrency ?? null,
+      screenWidth: window.screen.width,
+      screenHeight: window.screen.height,
+      devicePixelRatio: window.devicePixelRatio,
+    }, 'runtime'),
   ];
   return (
     <Container fluid mih="100dvh" px={{ base: 'xs', sm: 'md' }} py="sm">
@@ -226,6 +389,7 @@ function App() {
                 stream={state.stream}
                 reportError={reportPlaybackError}
                 recoverPlayback={recoverPlayback}
+                onPlaybackMetrics={reportPlaybackMetrics}
               />
               <ProgramInformation information={state.programInformation} running={state.running} />
               <Paper withBorder p="md">
@@ -262,6 +426,76 @@ function App() {
                   </Box>
                 </SimpleGrid>
               </Paper>
+              <Paper withBorder p="md">
+                <Text size="sm" fw={600} mb="xs">取得できた数値の詳細</Text>
+                <Text size="xs" c="dimmed" mb="sm">
+                  メトリクス・復調・トランスポート・受信パイプラインの数値を全件表示します。配列データは件数と最小・最大値を表示します。
+                </Text>
+                <Box mah={360} style={{ overflow: 'auto' }}>
+                  <Table striped withTableBorder withColumnBorders fz="xs">
+                    <Table.Thead>
+                      <Table.Tr>
+                        <Table.Th>項目</Table.Th>
+                        <Table.Th>値</Table.Th>
+                      </Table.Tr>
+                    </Table.Thead>
+                    <Table.Tbody>
+                      {detailedNumericEntries.map(([label, value]) => (
+                        <Table.Tr key={label}>
+                          <Table.Td style={{ overflowWrap: 'anywhere' }}>{label}</Table.Td>
+                          <Table.Td style={{ fontFamily: 'monospace', overflowWrap: 'anywhere' }}>{value}</Table.Td>
+                        </Table.Tr>
+                      ))}
+                    </Table.Tbody>
+                  </Table>
+                </Box>
+              </Paper>
+              <Paper withBorder p="md">
+                <Group justify="space-between" align="center" mb="xs">
+                  <Text size="sm" fw={600}>同期状態の時系列</Text>
+                  <Text size="xs" c="dimmed">{state.synchronization.history.length} / 120 windows</Text>
+                </Group>
+                {state.synchronization.history.length ? (
+                  <Table.ScrollContainer minWidth={900}>
+                    <Table striped highlightOnHover withTableBorder withColumnBorders fz="xs">
+                      <Table.Thead>
+                        <Table.Tr>
+                          <Table.Th>時刻</Table.Th>
+                          <Table.Th>Capture ms</Table.Th>
+                          <Table.Th>Drop / overrun</Table.Th>
+                          <Table.Th>CP</Table.Th>
+                          <Table.Th>CFO</Table.Th>
+                          <Table.Th>CFO drift</Table.Th>
+                          <Table.Th>Pilot</Table.Th>
+                          <Table.Th>状態</Table.Th>
+                          <Table.Th>回復時間</Table.Th>
+                        </Table.Tr>
+                      </Table.Thead>
+                      <Table.Tbody>
+                        {[...state.synchronization.history].reverse().slice(0, 20).map((sample) => (
+                          <Table.Tr key={sample.sequence}>
+                            <Table.Td>{new Date(sample.timestamp).toLocaleTimeString()}</Table.Td>
+                            <Table.Td>{format(sample.captureIntervalMs, ' ms', 0)}</Table.Td>
+                            <Table.Td>{sample.droppedWindows} / {sample.captureOverruns}</Table.Td>
+                            <Table.Td>{format(sample.cpCorrelation, '', 3)}</Table.Td>
+                            <Table.Td>{format(sample.totalCfoHz, ' Hz', 1)}</Table.Td>
+                            <Table.Td>{format(sample.cfoDriftEstimateHz, ' Hz', 2)}</Table.Td>
+                            <Table.Td>{format(sample.pilotCoherence, '', 3)}</Table.Td>
+                            <Table.Td>
+                              <Text size="xs" c={sample.status === 'locked' ? 'teal' : sample.status === 'unlocked' ? 'red' : 'yellow'}>
+                                {sample.status === 'locked' ? 'LOCKED' : sample.status === 'unlocked' ? 'UNLOCKED' : `ANALYSIS ERROR: ${sample.failureReason ?? 'unknown'}`}
+                              </Text>
+                            </Table.Td>
+                            <Table.Td>{format(sample.recoveryMs != null ? sample.recoveryMs / 1000 : null, ' s', 2)}</Table.Td>
+                          </Table.Tr>
+                        ))}
+                      </Table.Tbody>
+                    </Table>
+                  </Table.ScrollContainer>
+                ) : (
+                  <Text size="xs" c="dimmed">受信開始後、同期解析結果がここに記録されます。</Text>
+                )}
+              </Paper>
             </Stack>
           </Grid.Col>
           <Grid.Col span={{ base: 12, md: 4 }}>
@@ -270,12 +504,35 @@ function App() {
                 withBorder
                 style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
               >
-                <Group justify="space-between" p="sm">
+                <Stack gap="xs" p="sm">
                   <Text size="xs" c="dimmed">
-                    I / Q
+                    IQ diagnostic stage
                   </Text>
-                </Group>
-                <SignalPlot result={state.result} />
+                  <SegmentedControl
+                    size="xs"
+                    fullWidth
+                    value={iqStage}
+                    onChange={(value) => setIqStage(value as 'input' | 'fft' | 'equalized')}
+                    data={[
+                      { label: 'Raw IQ', value: 'input' },
+                      { label: 'FFT', value: 'fft' },
+                      { label: 'Equalized', value: 'equalized' },
+                    ]}
+                  />
+                  <Button
+                    size="sm"
+                    variant="light"
+                    onClick={exportDiagnosticData}
+                  >
+                    診断データをJSONファイルに保存
+                  </Button>
+                  {diagnosticExportStatus && (
+                    <Text size="xs" c={diagnosticExportStatus.startsWith('ファイル出力に失敗') ? 'red' : 'teal'}>
+                      {diagnosticExportStatus}
+                    </Text>
+                  )}
+                </Stack>
+                <SignalPlot result={state.result} iqStage={iqStage} />
               </Paper>
               <Paper
                 withBorder

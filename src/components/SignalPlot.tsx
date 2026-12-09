@@ -5,9 +5,11 @@ import type { ReceptionResult } from '../receiver/receiver.js';
 export function SignalPlot({
   result,
   spectrum = false,
+  iqStage = 'equalized',
 }: {
   result: ReceptionResult | null;
   spectrum?: boolean;
+  iqStage?: 'input' | 'fft' | 'equalized';
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -68,19 +70,37 @@ export function SignalPlot({
         ctx.fillText(Math.round(min).toString(), left, h - 6);
         ctx.fillText(Math.round(max).toString(), right - 28, h - 6);
       } else {
-        const scale = Math.min(right - left, bottom - top) / 4;
-        const cx = (left + right) / 2,
+        const points =
+          iqStage === 'input'
+            ? result?.diagnostics.inputIQ
+            : iqStage === 'fft'
+              ? result?.raw
+              : result?.points;
+        let extent = iqStage === 'input' ? 0.05 : 2;
+        if (iqStage === 'input' && points)
+          for (let i = 0; i < points.length; i++)
+            extent = Math.max(extent, Math.abs(points[i]) * 1.15);
+        const scale =
+            Math.min(right - left, bottom - top) / (iqStage === 'input' ? 2 * extent : 4),
+          cx = (left + right) / 2,
           cy = (top + bottom) / 2;
         ctx.fillText('I', right - 8, cy - 6);
         ctx.fillText('Q', cx + 6, top + 10);
-        ctx.fillText('Equalized · QPSK', 16, h - 7);
+        ctx.fillText(
+          iqStage === 'input'
+            ? 'ADC IQ · before DC removal'
+            : iqStage === 'fft'
+              ? 'FFT carriers · before equalization'
+              : 'Equalized · QPSK',
+          16,
+          h - 7,
+        );
         ctx.save();
         ctx.beginPath();
         ctx.rect(left, top, right - left, bottom - top);
         ctx.clip();
         ctx.fillStyle = color('--mantine-color-white');
         ctx.globalAlpha = 0.5;
-        const points = result?.points;
         if (points)
           for (let i = 0; i < points.length; i += 2)
             ctx.fillRect(cx + points[i] * scale, cy - points[i + 1] * scale, 1.5, 1.5);
@@ -92,14 +112,14 @@ export function SignalPlot({
     observer.observe(canvas);
     draw();
     return () => observer.disconnect();
-  }, [result, spectrum]);
+  }, [result, spectrum, iqStage]);
   /* oxlint-disable jsx-a11y/prefer-tag-over-role -- A dynamically drawn canvas needs an accessible image role. */
   return (
     <Box
       component="canvas"
       ref={ref}
       role="img"
-      aria-label={spectrum ? 'Received power spectrum' : 'Equalized QPSK constellation'}
+      aria-label={spectrum ? 'Received power spectrum' : `${iqStage} IQ constellation`}
       w="100%"
       style={{ display: 'block', aspectRatio: '1 / 1' }}
     />

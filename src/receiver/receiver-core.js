@@ -20,6 +20,32 @@ export const initialState = {
   progress: 0,
   recoveries: 0,
   decodeMs: 0,
+  synchronization: {
+    history: [],
+    stats: {
+      windows: 0,
+      failures: 0,
+      analysisErrors: 0,
+      recoveries: 0,
+      consecutiveFailures: 0,
+      lastRecoveryMs: null,
+      currentOutageMs: 0,
+    },
+  },
+  pipeline: {
+    usbReadAvgMs: 0,
+    usbReadMaxMs: 0,
+    usbReads: 0,
+    captureIntervalMs: 0,
+    captureQueueWaitMs: 0,
+    captureOverruns: 0,
+    decodeMs: 0,
+    decodeLoadPercent: 0,
+    transportBytesPerSecond: 0,
+    playbackBufferedAheadSec: null,
+    playbackReadyState: 0,
+    playbackWaitingEvents: 0,
+  },
 };
 export class Receiver {
   constructor(update) {
@@ -28,6 +54,67 @@ export class Receiver {
     this.jobs = new Set();
     this.programInformation = new ProgramInformation();
     this.epoch = 0;
+  }
+  recordSynchronization(metrics, failureReason = null, now = performance.now(), timestamp = Date.now(), captureContext = {}) {
+    const previous = this.state.synchronization;
+    const previousStats = previous.stats;
+    const analysisError = Boolean(failureReason) || !metrics;
+    const failed = !analysisError && metrics.locked === false;
+    let outageStartedAt = this.syncOutageStartedAt ?? null;
+    let recoveryMs = null;
+
+    if (failed) {
+      if (outageStartedAt === null) outageStartedAt = now;
+      this.syncOutageStartedAt = outageStartedAt;
+    } else if (!analysisError && metrics?.locked) {
+      if (outageStartedAt !== null) {
+        recoveryMs = Math.max(0, now - outageStartedAt);
+        outageStartedAt = null;
+        this.syncOutageStartedAt = null;
+      }
+    }
+
+    const reason = failureReason ??
+      (metrics?.locked ? null :
+        metrics?.cpCorrelation <= 0.5 ? 'CP correlation below lock threshold' :
+        metrics?.pilotCoherence <= 0.8 ? 'Pilot coherence below lock threshold' :
+        'Synchronization quality below lock criteria');
+    const sample = {
+      sequence: previousStats.windows + 1,
+      timestamp: new Date(timestamp).toISOString(),
+      elapsedMs: Math.max(0, now - (this.syncSessionStartedAt ?? now)),
+      captureIntervalMs: captureContext.captureIntervalMs ?? null,
+      captureOverruns: captureContext.captureOverruns ?? this.state.pipeline.captureOverruns,
+      droppedWindows: captureContext.droppedWindows ?? this.state.dropped,
+      cpCorrelation: metrics?.cpCorrelation ?? null,
+      totalCfoHz: metrics?.totalCfoHz ?? null,
+      cfoDriftEstimateHz: metrics?.cfoDriftEstimateHz ?? null,
+      pilotCoherence: metrics?.pilotCoherence ?? null,
+      locked: analysisError ? null : Boolean(metrics.locked),
+      status: analysisError ? 'analysis-error' : failed ? 'unlocked' : 'locked',
+      failureReason: analysisError || failed ? reason : null,
+      recoveryMs,
+    };
+    const stats = {
+      windows: previousStats.windows + 1,
+      failures: previousStats.failures + (failed ? 1 : 0),
+      analysisErrors: previousStats.analysisErrors + (analysisError ? 1 : 0),
+      recoveries: previousStats.recoveries + (recoveryMs === null ? 0 : 1),
+      consecutiveFailures: failed ? previousStats.consecutiveFailures + 1 :
+        !analysisError && metrics?.locked ? 0 : previousStats.consecutiveFailures,
+      lastRecoveryMs: recoveryMs ?? previousStats.lastRecoveryMs,
+      currentOutageMs: outageStartedAt !== null ? Math.max(0, now - outageStartedAt) : 0,
+    };
+    this.emit({
+      synchronization: {
+        history: [...previous.history, sample].slice(-120),
+        stats,
+      },
+    });
+    return sample;
+  }
+  reportPlaybackMetrics(metrics) {
+    this.emit({ pipeline: { ...this.state.pipeline, ...metrics } });
   }
   emit(patch) {
     const previousError = this.state.error;
@@ -171,29 +258,57 @@ export class Receiver {
       latency: 0,
       recoveries: 0,
       decodeMs: 0,
+      pipeline: { ...initialState.pipeline },
+      synchronization: {
+        history: [],
+        stats: { ...initialState.synchronization.stats },
+      },
       status: 'Tuning',
     });
     this.processing = false;
+    this.syncSessionStartedAt = performance.now();
+    this.syncOutageStartedAt = null;
     try {
       await device.setGain(gain);
       const sampleRate = await device.setSampleRate(SAMPLE_RATE);
-      const tuned = await device.setCenterFrequency(station.center + TUNER_OFFSET);
+      const requestedTunerFrequency = station.center + TUNER_OFFSET;
+      const tuned = await device.setCenterFrequency(requestedTunerFrequency);
       await device.resetBuffer();
       if (epoch !== this.epoch) return;
-      const options = { sampleRate, offset: tuned - station.center, decode: true };
+      const options = {
+        sampleRate,
+        offset: tuned - station.center,
+        decode: true,
+        tuning: {
+          targetRfHz: station.center,
+          requestedTunerRfHz: requestedTunerFrequency,
+          pllDerivedRfHz: tuned,
+          requestedSampleRateHz: SAMPLE_RATE,
+          calculatedSampleRateHz: sampleRate,
+        },
+      };
       this.emit({ busy: false, status: 'Receiving' });
+      // Four-second windows retain a one-second overlap for transport joining.
+      // The remaining ~3.8 seconds still exceed the maximum time-interleaver
+      // acquisition transient while reducing repeated DSP/FEC work by one third.
       const block = 32768,
-        count = 375,
+        count = 250,
         stride = 187;
       let bytes = new Uint8Array(count * block * 2),
         index = 0,
-        capturedAt = Date.now();
+        capturedAt = Date.now(),
+        lastCaptureAt = 0,
+        readCount = 0,
+        readAverageMs = 0,
+        readMaxMs = 0;
       // Keep USB reads outstanding even while workers decode the previous capture.
-      const read = () =>
-        device.readSamples(block).then(
-          (data) => ({ data }),
-          (error) => ({ error }),
+      const read = () => {
+        const started = performance.now();
+        return device.readSamples(block).then(
+          (data) => ({ data, elapsedMs: performance.now() - started }),
+          (error) => ({ error, elapsedMs: performance.now() - started }),
         );
+      };
       const reads = Array.from({ length: 4 }, read);
       while (epoch === this.epoch) {
         let timer;
@@ -208,6 +323,19 @@ export class Receiver {
         ]).finally(() => clearTimeout(timer));
         if (epoch !== this.epoch) break;
         if (packet.error) throw packet.error;
+        readCount++;
+        readAverageMs += (packet.elapsedMs - readAverageMs) / readCount;
+        readMaxMs = Math.max(readMaxMs, packet.elapsedMs);
+        if (readCount % 16 === 0) {
+          this.emit({
+            pipeline: {
+              ...this.state.pipeline,
+              usbReadAvgMs: readAverageMs,
+              usbReadMaxMs: readMaxMs,
+              usbReads: readCount,
+            },
+          });
+        }
         if (packet.data.byteLength !== block * 2)
           throw new Error('Short USB read. Reconnect the receiver.');
         reads.push(read());
@@ -219,9 +347,22 @@ export class Receiver {
         // windows fall behind. The full decode already produces the same
         // spectrum and OFDM metrics together with transport results.
         if (index === count) {
-          if (this.pending) this.emit({ dropped: this.state.dropped + 1 });
+          const now = performance.now();
+          const captureIntervalMs = lastCaptureAt ? now - lastCaptureAt : 0;
+          lastCaptureAt = now;
+          const captureWasOverwritten = Boolean(this.pending);
+          const captureOverruns = this.state.pipeline.captureOverruns + (captureWasOverwritten ? 1 : 0);
+          const droppedWindows = this.state.dropped + (captureWasOverwritten ? 1 : 0);
+          if (captureWasOverwritten) this.emit({ dropped: droppedWindows });
           const overlap = bytes.slice(stride * block * 2);
-          this.pending = { bytes, options, capturedAt };
+          this.pending = { bytes, options, capturedAt, capturedAtWall: Date.now(), enqueuedAt: now, captureIntervalMs, captureOverruns, droppedWindows };
+          this.emit({
+            pipeline: {
+              ...this.state.pipeline,
+              captureIntervalMs,
+              captureOverruns,
+            },
+          });
           void this.drain(epoch);
           bytes = new Uint8Array(count * block * 2);
           bytes.set(overlap);
@@ -243,11 +384,30 @@ export class Receiver {
       while (this.pending && epoch === this.epoch) {
         const capture = this.pending;
         this.pending = null;
+        const queueWaitMs = Math.max(0, performance.now() - capture.enqueuedAt);
+        this.emit({
+          pipeline: { ...this.state.pipeline, captureQueueWaitMs: queueWaitMs },
+        });
+        let analysisCompleted = false;
         try {
           const decodeStarted = performance.now();
           const result = await this.analyze(capture.bytes, capture.options);
+          analysisCompleted = true;
           if (epoch !== this.epoch) return;
-          this.emit({ result, decodeMs: performance.now() - decodeStarted });
+          this.recordSynchronization(result.metrics, null, capture.enqueuedAt, capture.capturedAtWall, capture);
+          const decodeElapsedMs = performance.now() - decodeStarted;
+          const budgetMs = capture.captureIntervalMs || (187 * 32768 / capture.options.sampleRate) * 1000;
+          const transportBytes = result.transport?.bytes?.length ?? 0;
+          this.emit({
+            result,
+            decodeMs: decodeElapsedMs,
+            pipeline: {
+              ...this.state.pipeline,
+              decodeMs: decodeElapsedMs,
+              decodeLoadPercent: (decodeElapsedMs / budgetMs) * 100,
+              transportBytesPerSecond: transportBytes / Math.max(0.001, budgetMs / 1000),
+            },
+          });
           if (!result.transport.bytes.length) {
             this.emit({ status: 'Searching', error: result.transport.error });
             continue;
@@ -275,7 +435,11 @@ export class Receiver {
             latency: (Date.now() - capture.capturedAt) / 1000,
           });
         } catch (error) {
-          if (epoch === this.epoch) this.emit({ error: error.message, status: 'Searching' });
+          if (epoch === this.epoch) {
+            if (!analysisCompleted)
+              this.recordSynchronization(null, error.message || 'DSP analysis failed', capture.enqueuedAt, capture.capturedAtWall, capture);
+            this.emit({ error: error.message, status: 'Searching' });
+          }
         }
       }
     } finally {

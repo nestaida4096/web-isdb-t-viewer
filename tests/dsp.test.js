@@ -5,6 +5,7 @@ import {
   fft,
   synchronize,
   equalize,
+  qpskDecisionErrorPower,
   analyzeIQ,
   frequencyShift,
   resample,
@@ -78,13 +79,58 @@ function synthetic(g = 128, driftHzPerSecond = 0, symbolCount = 160) {
   }
   return [r, q];
 }
+test('QPSK EVM includes phase error, not only I/Q magnitude error', () => {
+  const ideal = Math.SQRT1_2;
+  for (const real of [-ideal, ideal])
+    for (const imag of [-ideal, ideal])
+      assert.ok(qpskDecisionErrorPower(real, imag) < 1e-12);
+
+  // A 45-degree rotation maps (+,+) to (0,+1). Its component magnitudes
+  // would look plausible to an absolute-value-only metric, but its complex
+  // distance from the nearest ideal QPSK point is substantial.
+  const rotatedReal = 0;
+  const rotatedImag = 1;
+  assert.ok(qpskDecisionErrorPower(rotatedReal, rotatedImag) > 0.5);
+
+  // Small additive error around an ideal symbol produces a small EVM term.
+  assert.ok(qpskDecisionErrorPower(ideal + 0.01, ideal - 0.01) < 0.001);
+});
+
 test('recovers guard interval, CFO and QPSK through multipath', () => {
   const [r, q] = synthetic(),
     s = synchronize(r, q),
     e = equalize(s.spectra);
   assert.equal(s.metrics.guard, 128);
   assert.ok(Math.abs(s.metrics.fractionalCfoHz - 123) < 3);
+  assert.ok(Math.abs(s.metrics.cfoDriftEstimateHz - s.metrics.cfoDriftUnweightedHz) < 5);
+  assert.equal(s.metrics.cfoEdgeSymbols, Math.floor(s.spectra.length / 10));
+  assert.ok(s.metrics.cpCoherenceAverage >= 0 && s.metrics.cpCoherenceAverage <= 1);
+  assert.ok(s.metrics.cpCoherenceMinimum >= 0 && s.metrics.cpCoherenceMinimum <= 1);
+  assert.ok(s.metrics.cpLowConfidenceSymbols >= 0 && s.metrics.cpLowConfidenceSymbols <= s.spectra.length);
+  assert.equal(s.metrics.cpLowConfidenceThreshold, 0.15);
+  assert.ok(s.metrics.cpFirstEdgeAverage >= 0 && s.metrics.cpFirstEdgeAverage <= 1);
+  assert.ok(s.metrics.cpLastEdgeAverage >= 0 && s.metrics.cpLastEdgeAverage <= 1);
+  assert.ok(s.metrics.cpFirstEdgeLowConfidenceSymbols >= 0 && s.metrics.cpFirstEdgeLowConfidenceSymbols <= s.metrics.cfoEdgeSymbols);
+  assert.ok(s.metrics.cpLastEdgeLowConfidenceSymbols >= 0 && s.metrics.cpLastEdgeLowConfidenceSymbols <= s.metrics.cfoEdgeSymbols);
+  assert.equal(
+    s.metrics.cpFirstEdgeLowConfidenceSymbols + s.metrics.cpLastEdgeLowConfidenceSymbols,
+    0,
+  );
+  assert.equal(s.metrics.cfoFirstEdgeReliableSymbols, s.metrics.cfoEdgeSymbols);
+  assert.equal(s.metrics.cfoLastEdgeReliableSymbols, s.metrics.cfoEdgeSymbols);
+  assert.ok(Number.isFinite(s.metrics.cfoFirstEdgeReliableHz));
+  assert.ok(Number.isFinite(s.metrics.cfoLastEdgeReliableHz));
+  assert.ok(Math.abs(s.metrics.cfoFirstEdgeReliableHz - s.metrics.cfoFirstEdgeHz) < 1e-9);
+  assert.ok(Math.abs(s.metrics.cfoLastEdgeReliableHz - s.metrics.cfoLastEdgeHz) < 1e-9);
   assert.equal(e.metrics.integerCfoBins, 7);
+  assert.equal(e.metrics.dataPoints, s.spectra.length * 384);
+  assert.equal(e.metrics.pilotSearchSymbols, 100);
+  assert.equal(e.metrics.pilotValidationSymbols, s.spectra.length - 100);
+  assert.equal(e.metrics.pilotCoherence, e.metrics.pilotCoherenceSearch);
+  assert.ok(e.metrics.pilotCoherenceValidation >= 0);
+  assert.ok(e.metrics.pilotCoherenceValidation <= 1);
+  assert.ok(e.metrics.pilotCoherenceAllSymbols >= 0);
+  assert.ok(e.metrics.pilotCoherenceAllSymbols <= 1);
   assert.ok(e.metrics.evmPercent < 10);
 });
 test('tracks gradual fractional carrier drift across OFDM symbols', () => {
@@ -92,7 +138,17 @@ test('tracks gradual fractional carrier drift across OFDM symbols', () => {
     s = synchronize(r, q),
     e = equalize(s.spectra);
   assert.equal(s.metrics.guard, 128);
+  assert.ok(s.metrics.cfoDriftEstimateHz > 100);
   assert.ok(s.metrics.cfoTrackingDeviationHz > 5);
+  assert.ok(Number.isFinite(s.metrics.cfoDriftUnweightedHz));
+  assert.ok(Number.isFinite(s.metrics.cfoFirstEdgeHz));
+  assert.ok(Number.isFinite(s.metrics.cfoLastEdgeHz));
+  assert.ok(s.metrics.cpCoherenceAverage >= 0 && s.metrics.cpCoherenceAverage <= 1);
+  assert.ok(s.metrics.cpLowConfidenceSymbols >= 0 && s.metrics.cpLowConfidenceSymbols <= s.spectra.length);
+  assert.equal(e.metrics.pilotSearchSymbols, 100);
+  assert.equal(e.metrics.pilotValidationSymbols, s.spectra.length - 100);
+  assert.ok(Number.isFinite(e.metrics.pilotCoherenceValidation));
+  assert.ok(Number.isFinite(e.metrics.pilotCoherenceAllSymbols));
   assert.ok(e.metrics.evmPercent < 12);
 });
 
@@ -103,10 +159,27 @@ test('noise does not claim synchronization and DC does not invent QPSK', () => {
     e = equalize(s.spectra);
   assert.ok(s.metrics.cpCorrelation < 0.3);
   assert.ok(e.metrics.pilotCoherence < 0.5);
+  assert.equal(e.metrics.pilotSearchSymbols, 100);
+  assert.equal(e.metrics.pilotValidationSymbols, s.spectra.length - 100);
+  assert.ok(Number.isFinite(e.metrics.pilotCoherenceValidation));
+  const [shortR, shortQ] = synthetic(128, 0, 48),
+    shortSync = synchronize(shortR, shortQ),
+    shortEq = equalize(shortSync.spectra);
+  assert.ok(shortSync.spectra.length <= 100);
+  assert.equal(shortEq.metrics.pilotValidationSymbols, 0);
+  assert.equal(shortEq.metrics.pilotCoherenceValidation, null);
+  assert.equal(shortEq.metrics.pilotCoherenceAllSymbols, shortEq.metrics.pilotCoherenceSearch);
   const dc = analyzeIQ(new Uint8Array(2048000).fill(128));
   assert.equal(dc.metrics.locked, false);
   assert.equal(dc.metrics.clearQpsk, false);
   assert.equal(dc.metrics.evmPercent, null);
+  assert.ok(dc.diagnostics.inputIQ.length > 0);
+  assert.ok(dc.diagnostics.inputIQ.length <= 8192);
+  assert.ok(dc.diagnostics.inputIQ.every(Number.isFinite));
+  // The diagnostic view is intentionally taken before DC removal.
+  assert.ok(dc.diagnostics.inputIQ.some((value) => value !== 0));
+  for (const key of ['spectrumMs', 'resampleAndMixMs', 'synchronizationMs', 'equalizationMs'])
+    assert.ok(Number.isFinite(dc.metrics.stageTimingsMs[key]));
 });
 const fixture = 'experiments/one-seg/results/ch27-g28.cu8';
 test('real capture agrees with Python reference', { skip: !existsSync(fixture) }, () => {
@@ -124,6 +197,29 @@ test('UHF channel frequencies and malformed IQ', () => {
   assert.ok(Math.abs(channels.find((c) => c.channel === 16).center - 491142857.142857) < 0.001);
   assert.throws(() => analyzeIQ(new Uint8Array(100)));
   assert.throws(() => analyzeIQ(new Uint8Array(2048001)));
+});
+
+test('reports requested and PLL-derived tuning separately from residual DSP CFO', () => {
+  const bytes = new Uint8Array(2048000).fill(128);
+  const result = analyzeIQ(bytes, {
+    sampleRate: 2048000,
+    offset: 400000,
+    tuning: {
+      targetRfHz: 503142857.142857,
+      requestedTunerRfHz: 503542857.142857,
+      pllDerivedRfHz: 503542857.125,
+      requestedSampleRateHz: 2048000,
+      calculatedSampleRateHz: 2047999.5,
+    },
+  });
+  assert.equal(result.metrics.targetRfHz, 503142857.142857);
+  assert.equal(result.metrics.requestedTunerRfHz, 503542857.142857);
+  assert.equal(result.metrics.pllDerivedRfHz, 503542857.125);
+  assert.ok(Math.abs(result.metrics.pllDerivedRfErrorHz + 0.017857) < 1e-5);
+  assert.equal(result.metrics.requestedSampleRateHz, 2048000);
+  assert.equal(result.metrics.calculatedSampleRateHz, 2047999.5);
+  assert.equal(result.metrics.sampleRateCalculationDeltaHz, -0.5);
+  assert.equal(result.metrics.offset, 400000);
 });
 
 test('recursive frequency shift matches direct trigonometry throughout six-second windows', () => {
@@ -252,6 +348,7 @@ test('optimized synchronization preserves all guard choices, CFO and complex spe
     assert.equal(actual.metrics.guard, expected.guard);
     assert.ok(Math.abs(actual.metrics.cpCorrelation - expected.score) < 1e-6);
     assert.ok(Math.abs(actual.metrics.fractionalCfoHz - expected.cfo) < 1e-9);
+    assert.ok(Math.abs(actual.metrics.cfoDriftEstimateHz) < 2);
     assert.equal(actual.spectra.length, expected.spectra.length);
     for (let j = 0; j < actual.spectra.length; j++)
       for (let axis = 0; axis < 2; axis++)
