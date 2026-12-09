@@ -71,7 +71,15 @@ function numericDiagnosticEntries(value: unknown, prefix: string): [string, stri
         ? numericDiagnosticEntries(item, `${prefix}[${index}]`)
         : [],
     );
-    return [[`${prefix}.length`, String(value.length)], ...objectItems];
+    const numericItems = value.filter(
+      (item): item is number => typeof item === 'number' && Number.isFinite(item),
+    );
+    return [
+      [`${prefix}.length`, String(value.length)],
+      [`${prefix}.min`, numericItems.length ? String(Math.min(...numericItems)) : '—'],
+      [`${prefix}.max`, numericItems.length ? String(Math.max(...numericItems)) : '—'],
+      ...objectItems,
+    ];
   }
   if (value && typeof value === 'object') {
     return Object.entries(value).flatMap(([key, item]) =>
