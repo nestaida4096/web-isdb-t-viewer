@@ -50,17 +50,28 @@ function numericDiagnosticEntries(value: unknown, prefix: string): [string, stri
   if (value === null) return [[prefix, 'null']];
   if (typeof value === 'number') return [[prefix, Number.isFinite(value) ? String(value) : '非有限値']];
   if (ArrayBuffer.isView(value)) {
-    const samples = Array.from(value as unknown as ArrayLike<number>);
-    if (!samples.length) return [[`${prefix}.length`, '0']];
-    const finite = samples.filter(Number.isFinite);
+    const samples = value as unknown as ArrayLike<number>;
+    let minimum = Infinity, maximum = -Infinity, finiteCount = 0;
+    for (let index = 0; index < samples.length; index++) {
+      const sample = samples[index];
+      if (!Number.isFinite(sample)) continue;
+      minimum = Math.min(minimum, sample);
+      maximum = Math.max(maximum, sample);
+      finiteCount++;
+    }
     return [
       [`${prefix}.length`, String(samples.length)],
-      [`${prefix}.min`, finite.length ? String(Math.min(...finite)) : '—'],
-      [`${prefix}.max`, finite.length ? String(Math.max(...finite)) : '—'],
+      [`${prefix}.min`, finiteCount ? String(minimum) : '—'],
+      [`${prefix}.max`, finiteCount ? String(maximum) : '—'],
     ];
   }
   if (Array.isArray(value)) {
-    return [[`${prefix}.length`, String(value.length)]];
+    const objectItems = value.flatMap((item, index) =>
+      item && typeof item === 'object' && !ArrayBuffer.isView(item)
+        ? numericDiagnosticEntries(item, `${prefix}[${index}]`)
+        : [],
+    );
+    return [[`${prefix}.length`, String(value.length)], ...objectItems];
   }
   if (value && typeof value === 'object') {
     return Object.entries(value).flatMap(([key, item]) =>
@@ -69,6 +80,7 @@ function numericDiagnosticEntries(value: unknown, prefix: string): [string, stri
   }
   return [];
 }
+
 function App() {
   const [state, setState] = useState(initialState);
   const [iqStage, setIqStage] = useState<'input' | 'fft' | 'equalized'>('equalized');
@@ -259,6 +271,22 @@ function App() {
     ...numericDiagnosticEntries(transport, 'transport'),
     ...numericDiagnosticEntries(state.pipeline, 'pipeline'),
     ...numericDiagnosticEntries(state.synchronization.stats, 'synchronization.stats'),
+    ...numericDiagnosticEntries(state.synchronization.history, 'synchronization.history'),
+    ...numericDiagnosticEntries({
+      decodeMs: state.decodeMs,
+      droppedWindows: state.dropped,
+      playbackRecoveries: state.recoveries,
+      latency: state.latency,
+      progress: state.progress,
+      hardwareConcurrency: navigator.hardwareConcurrency ?? null,
+      screenWidth: window.screen.width,
+      screenHeight: window.screen.height,
+      devicePixelRatio: window.devicePixelRatio,
+    }, 'runtime'),
+    ...numericDiagnosticEntries(state.result?.raw, 'result.raw'),
+    ...numericDiagnosticEntries(state.result?.points, 'result.points'),
+    ...numericDiagnosticEntries(state.result?.spectrum, 'result.spectrum'),
+    ...numericDiagnosticEntries(state.result?.diagnostics, 'result.diagnostics'),
   ];
   return (
     <Container fluid mih="100dvh" px={{ base: 'xs', sm: 'md' }} py="sm">
