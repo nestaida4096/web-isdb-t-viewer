@@ -101,6 +101,8 @@ test('recovers guard interval, CFO and QPSK through multipath', () => {
     s = synchronize(r, q),
     e = equalize(s.spectra);
   assert.equal(s.metrics.guard, 128);
+  assert.equal(s.metrics.cpCoherenceBySymbol.length, s.spectra.length);
+  assert.ok([...s.metrics.cpCoherenceBySymbol].every((v) => Number.isFinite(v) && v >= 0 && v <= 1));
   assert.ok(Math.abs(s.metrics.fractionalCfoHz - 123) < 3);
   assert.ok(Math.abs(s.metrics.cfoDriftEstimateHz - s.metrics.cfoDriftUnweightedHz) < 5);
   assert.equal(s.metrics.cfoEdgeSymbols, Math.floor(s.spectra.length / 10));
@@ -126,6 +128,13 @@ test('recovers guard interval, CFO and QPSK through multipath', () => {
   assert.equal(e.metrics.dataPoints, s.spectra.length * 384);
   assert.equal(e.metrics.pilotSearchSymbols, 100);
   assert.equal(e.metrics.pilotValidationSymbols, s.spectra.length - 100);
+  assert.equal(e.metrics.pilotCandidateScores.length, 181 * 4);
+  const candidateMax = Math.max(...e.metrics.pilotCandidateScores);
+  assert.ok(Math.abs(candidateMax - e.metrics.pilotCoherenceSearch) < 1e-6);
+  assert.equal(
+    e.metrics.pilotCandidateScores[(e.metrics.integerCfoBins + 90) * 4 + e.metrics.firstSpPhase],
+    e.metrics.pilotCoherenceSearch,
+  );
   assert.equal(e.metrics.pilotCoherence, e.metrics.pilotCoherenceSearch);
   assert.ok(e.metrics.pilotCoherenceValidation >= 0);
   assert.ok(e.metrics.pilotCoherenceValidation <= 1);
