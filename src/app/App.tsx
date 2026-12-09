@@ -164,7 +164,7 @@ function App() {
       anchor.click();
       anchor.remove();
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-      setDiagnosticExportStatus('診断データをJSONファイルとして保存しました。');
+      setDiagnosticExportStatus('JSONファイルのダウンロードを開始しました。');
     } catch (error) {
       setDiagnosticExportStatus(
         `ファイル出力に失敗しました: ${error instanceof Error ? error.message : String(error)}`,
@@ -267,8 +267,7 @@ function App() {
     ],
   ];
   const detailedNumericEntries = [
-    ...numericDiagnosticEntries(metrics, 'metrics'),
-    ...numericDiagnosticEntries(transport, 'transport'),
+    ...numericDiagnosticEntries(state.result, 'result'),
     ...numericDiagnosticEntries(state.pipeline, 'pipeline'),
     ...numericDiagnosticEntries(state.synchronization.stats, 'synchronization.stats'),
     ...numericDiagnosticEntries(state.synchronization.history, 'synchronization.history'),
@@ -283,10 +282,6 @@ function App() {
       screenHeight: window.screen.height,
       devicePixelRatio: window.devicePixelRatio,
     }, 'runtime'),
-    ...numericDiagnosticEntries(state.result?.raw, 'result.raw'),
-    ...numericDiagnosticEntries(state.result?.points, 'result.points'),
-    ...numericDiagnosticEntries(state.result?.spectrum, 'result.spectrum'),
-    ...numericDiagnosticEntries(state.result?.diagnostics, 'result.diagnostics'),
   ];
   return (
     <Container fluid mih="100dvh" px={{ base: 'xs', sm: 'md' }} py="sm">
