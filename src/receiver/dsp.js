@@ -319,6 +319,9 @@ export function synchronize(re, im) {
       cfoFirstEdgeReliableSymbols: firstReliableSymbols,
       cfoLastEdgeReliableSymbols: lastReliableSymbols,
       guardCandidates: candidates,
+      // Preserve every symbol's CP confidence for offline comparison with
+      // reference receivers. This is diagnostic-only and never feeds decisions.
+      cpCoherenceBySymbol: Float32Array.from(weights),
     },
   };
 }
@@ -361,10 +364,12 @@ export function equalize(spectra, retainCarriers = false) {
   let bestScore = -1,
     bestOffset = 0,
     bestPhase = 0;
-  const searchSymbols = Math.min(100, spectra.length);
+  const searchSymbols = Math.min(100, spectra.length),
+    candidateScores = new Float32Array(181 * 4);
   for (let offset = -90; offset <= 90; offset++) {
     for (let phase = 0; phase < 4; phase++) {
       const score = pilotCoherenceScore(spectra, offset, phase, 0, searchSymbols);
+      candidateScores[(offset + 90) * 4 + phase] = score;
       if (score > bestScore) {
         bestScore = score;
         bestOffset = offset;
@@ -466,6 +471,9 @@ export function equalize(spectra, retainCarriers = false) {
       pilotCoherenceAllSymbols,
       pilotSearchSymbols: searchSymbols,
       pilotValidationSymbols,
+      // Index = (integerCfoBins + 90) * 4 + firstSpPhase.
+      // The full search surface exposes ambiguous/flat candidate landscapes.
+      pilotCandidateScores: candidateScores,
       integerCfoBins: bestOffset,
       firstSpPhase: bestPhase,
       evmPercent: evm === null ? null : 100 * evm,
