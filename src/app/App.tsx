@@ -326,6 +326,9 @@ function App() {
           </Box>
         </Paper>
       </Stack>
+      <Text component="footer" size="xs" c="dimmed" ta="center" mt="md">
+        このサイトは <a href="https://pages.github.com/" target="_blank" rel="noopener noreferrer">GitHub Pages</a> で公開しています。
+      </Text>
     </Container>
   );
 }
